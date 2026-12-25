@@ -1,7 +1,13 @@
+export type BgmIntensity = 'off' | 'lobby' | 'combat' | 'boss_p2';
+
 export class SynthAudio {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   public muted = false;
+
+  private bgmIntensity: BgmIntensity = 'off';
+  private bgmTimer: number | null = null;
+  private bgmStep = 0;
 
   public unlock(): void {
     if (typeof window === 'undefined') return;
@@ -13,6 +19,85 @@ export class SynthAudio {
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
+    }
+    if (this.bgmIntensity !== 'off' && this.bgmTimer === null) {
+      this.startBgmLoop();
+    }
+  }
+
+  public toggleMute(): boolean {
+    this.muted = !this.muted;
+    return this.muted;
+  }
+
+  public setBgmIntensity(intensity: BgmIntensity): void {
+    if (this.bgmIntensity === intensity) return;
+    this.bgmIntensity = intensity;
+    this.stopBgmLoop();
+    if (intensity !== 'off' && this.ctx) {
+      this.startBgmLoop();
+    }
+  }
+
+  private stopBgmLoop(): void {
+    if (this.bgmTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.bgmTimer);
+      this.bgmTimer = null;
+    }
+  }
+
+  private startBgmLoop(): void {
+    if (typeof window === 'undefined' || !this.ctx) return;
+    this.stopBgmLoop();
+    const stepMs = this.bgmIntensity === 'boss_p2' ? 145 : this.bgmIntensity === 'combat' ? 185 : 320;
+    this.bgmTimer = window.setInterval(() => this.playBgmStep(), stepMs);
+  }
+
+  private playBgmStep(): void {
+    if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const step = this.bgmStep++ % 16;
+
+    // Dark-synth D minor pentatonic bass & arp frequencies
+    const bassNotes = this.bgmIntensity === 'boss_p2'
+      ? [73.42, 73.42, 87.31, 73.42, 98.0, 87.31, 65.41, 73.42]
+      : [73.42, 73.42, 73.42, 87.31, 65.41, 65.41, 82.41, 73.42];
+    const arpNotes = this.bgmIntensity === 'boss_p2'
+      ? [293.66, 349.23, 440.0, 523.25, 587.33, 523.25, 440.0, 329.63]
+      : [220.0, 261.63, 293.66, 349.23, 440.0, 349.23, 293.66, 261.63];
+
+    // Sub-bass pulse on even steps
+    if (step % 2 === 0) {
+      const osc = this.ctx.createOscillator();
+      osc.type = this.bgmIntensity === 'boss_p2' ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(bassNotes[(step / 2) % bassNotes.length], now);
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(this.bgmIntensity === 'boss_p2' ? 380 : 240, now);
+
+      const g = this.ctx.createGain();
+      const vol = this.bgmIntensity === 'lobby' ? 0.035 : 0.065;
+      g.gain.setValueAtTime(vol, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+      osc.connect(filter).connect(g).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.25);
+    }
+
+    // Arcane arpeggio note during combat / boss
+    if (this.bgmIntensity !== 'lobby') {
+      const arp = this.ctx.createOscillator();
+      arp.type = 'sine';
+      arp.frequency.setValueAtTime(arpNotes[step % arpNotes.length], now);
+      const ag = this.ctx.createGain();
+      const vol = this.bgmIntensity === 'boss_p2' ? 0.045 : 0.028;
+      ag.gain.setValueAtTime(vol, now);
+      ag.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      arp.connect(ag).connect(this.ctx.destination);
+      arp.start(now);
+      arp.stop(now + 0.15);
     }
   }
 

@@ -16,6 +16,10 @@ export class ThirdPersonCamera {
   private shakeIntensity = 0;
   private shakePhase = 0;
 
+  private ultTimer = 0;
+  private ultDuration = 0.45;
+  private readonly baseFov = 58;
+
   private readonly distance = 5.6;
   private readonly shoulderOffset = 0.72;
   private readonly heightOffset = 1.65;
@@ -52,6 +56,11 @@ export class ThirdPersonCamera {
     }
   }
 
+  public triggerUltCinematic(durationSec = 0.48): void {
+    this.ultDuration = Math.max(0.2, durationSec);
+    this.ultTimer = this.ultDuration;
+  }
+
   public update(
     dt: number,
     playerPos: THREE.Vector3,
@@ -85,11 +94,26 @@ export class ThirdPersonCamera {
     const forward = this.getForwardVector();
     const right = new THREE.Vector3().crossVectors(forward, THREE.Object3D.DEFAULT_UP).normalize();
 
+    let activeDistance = this.distance;
+    let targetFov = this.baseFov;
+    if (this.ultTimer > 0) {
+      this.ultTimer = Math.max(0, this.ultTimer - dt);
+      const t = 1 - this.ultTimer / this.ultDuration;
+      const bell = Math.sin(t * Math.PI);
+      activeDistance = this.distance - bell * 1.85;
+      targetFov = this.baseFov + bell * 12;
+    }
+
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-16 * dt));
+      this.camera.updateProjectionMatrix();
+    }
+
     const backOffset = new THREE.Vector3(
       Math.sin(this.yaw) * Math.cos(this.pitch),
       Math.sin(this.pitch),
       Math.cos(this.yaw) * Math.cos(this.pitch),
-    ).multiplyScalar(this.distance);
+    ).multiplyScalar(activeDistance);
 
     this.desiredPos
       .copy(this.currentPivot)

@@ -30,6 +30,7 @@ export interface DamagePayload {
   hitstop?: number;
   heavy?: boolean;
   unblockable?: boolean;
+  stunDuration?: number;
   applyShadowMark?: boolean;
   consumeShadowMarkBonus?: number;
   colorHex?: number;
@@ -70,6 +71,30 @@ export interface GroundZoneConfig {
   detonatePayload: DamagePayload;
 }
 
+export interface ExpandingRingWaveConfig {
+  owner: Fighter;
+  center: THREE.Vector3;
+  startRadius: number;
+  maxRadius: number;
+  expandSpeed: number;
+  thickness: number;
+  maxHitHeight: number; // Jumping above this height cleanly avoids the wave!
+  colorHex: number;
+  payload: DamagePayload;
+}
+
+export interface SweepingBeamConfig {
+  owner: Fighter;
+  startYaw: number;
+  sweepAngleRad: number;
+  duration: number;
+  length: number;
+  radius: number;
+  colorHex: number;
+  tickInterval: number;
+  payload: DamagePayload;
+}
+
 export interface CombatWorldAPI {
   readonly pillars: readonly CylinderObstacle[];
   readonly arenaRadius: number;
@@ -79,8 +104,12 @@ export interface CombatWorldAPI {
   applyShapeHit(attacker: Fighter, shape: AttackShape, payload: DamagePayload): HitReport | null;
   spawnProjectile(cfg: ProjectileConfig): void;
   spawnGroundZone(cfg: GroundZoneConfig): void;
+  spawnRingWave(cfg: ExpandingRingWaveConfig): void;
+  spawnSweepingBeam(cfg: SweepingBeamConfig): void;
   triggerHitstop(durationSec: number): void;
   addCameraShake(intensity: number, durationSec: number): void;
+  triggerUltCinematic(durationSec?: number): void;
+  setArenaThemeColor(colorHex: number): void;
   spawnFloatingText(worldPos: THREE.Vector3, text: string, colorCss: string): void;
 }
 
@@ -123,4 +152,3 @@ export interface CharacterBlueprint {
   basicCombo: SkillDefinition[];
   skills: Record<ActiveSkillSlot, SkillDefinition>;
 }
-

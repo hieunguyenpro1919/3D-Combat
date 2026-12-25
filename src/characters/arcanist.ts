@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CharacterBlueprint, SkillDefinition } from '@/combat/CombatTypes';
+import type { CharacterBlueprint, SkillDefinition, SkillExecutionContext } from '@/combat/CombatTypes';
 import { clipBeamAgainstPillars } from '@/physics/SpatialSolver';
 
 const PURPLE = 0xc084fc;
@@ -169,11 +169,11 @@ const skillQ: SkillDefinition = {
           maxRange: 28,
           colorHex: MAGENTA,
           shape: 'orb',
-          explodeRadius: 3.8,
+          explodeRadius: 4.0,
           payload: {
             damage: 122,
-            poiseDamage: 36,
-            knockback: aimDirection.clone().setY(0).normalize().multiplyScalar(7.5).add(new THREE.Vector3(0, 2.5, 0)),
+            poiseDamage: 38,
+            knockback: aimDirection.clone().setY(0).normalize().multiplyScalar(9.0).add(new THREE.Vector3(0, 2.5, 0)),
             hitstun: 0.42,
             ultGainOnHit: 16,
             heavy: true,
@@ -189,7 +189,7 @@ const skillE: SkillDefinition = {
   id: 'arcanist_e',
   name: 'Gravity Sigil',
   slot: 'E',
-  description: 'Đặt vòng ấn trọng lực tại tâm ngắm làm chậm, hút kẻ địch vào tâm rồi phát nổ sau 1.2s.',
+  description: 'Đặt vòng ấn trọng lực làm chậm 60%, hút kẻ địch vào tâm rồi phát nổ sau 1.2s (giữ chân Đấu sĩ).',
   cooldown: 9.0,
   totalDuration: 0.48,
   windupEnd: 0.16,
@@ -211,8 +211,8 @@ const skillE: SkillDefinition = {
           radius: 4.4,
           duration: 1.2,
           colorHex: PURPLE,
-          slowFactor: 0.45,
-          pullStrength: 3.8,
+          slowFactor: 0.4,
+          pullStrength: 4.4,
           detonatePayload: {
             damage: 135,
             poiseDamage: 48,
@@ -232,7 +232,7 @@ const skillF: SkillDefinition = {
   id: 'arcanist_f',
   name: 'Aether Beam',
   slot: 'F',
-  description: 'Tụ năng lượng ngắn rồi bắn tia Laser xuyên thấu tức thời 26m đẩy lùi mục tiêu.',
+  description: 'Tụ năng lượng ngắn rồi bắn tia Laser xuyên thấu 26m đẩy văng & phá Poise mạnh.',
   cooldown: 7.0,
   totalDuration: 0.72,
   windupEnd: 0.34,
@@ -250,7 +250,8 @@ const skillF: SkillDefinition = {
       time: 0.04,
       execute: ({ caster, world }) => {
         world.audio?.playCast(420, 1400);
-        world.vfx?.spawnBurst(getStaffMuzzle(caster), MAGENTA, 14, 4.0, 0.7, 0);
+        world.vfx?.spawnChargeAura(getStaffMuzzle(caster), MAGENTA, 16, 2.0);
+        world.vfx?.spawnTelegraphGlint(getStaffMuzzle(caster), 'parryable');
       },
     },
     {
@@ -272,8 +273,8 @@ const skillF: SkillDefinition = {
           { kind: 'beam', start, direction: dir, length: maxLen, radius: 0.62 },
           {
             damage: 145,
-            poiseDamage: 42,
-            knockback: dir.clone().setY(0).normalize().multiplyScalar(10.5),
+            poiseDamage: 58,
+            knockback: dir.clone().setY(0).normalize().multiplyScalar(15.0),
             hitstun: 0.45,
             ultGainOnHit: 18,
             heavy: true,
@@ -302,9 +303,18 @@ const skillR: SkillDefinition = {
     { time: 0.95, pose: { pelvisY: 1.32, torso: { x: -0.15 }, shoulderR: { x: 2.8, z: -0.45 }, shoulderL: { x: 2.8, z: 0.45 } } },
     { time: 1.25, pose: { pelvisY: 0.98, torso: { x: 0 } } },
   ],
-  events: [0, 1, 2, 3, 4, 5].map((idx) => ({
-    time: 0.2 + idx * 0.14,
-    execute: ({ caster, world, aimPoint }) => {
+  events: [
+    {
+      time: 0.04,
+      execute: ({ caster, world }) => {
+        world.triggerUltCinematic(0.52);
+        world.vfx?.spawnChargeAura(caster.centerWorldPos, MAGENTA, 24, 3.0);
+        world.vfx?.spawnTelegraphGlint(caster.centerWorldPos.clone().add(new THREE.Vector3(0, 1.1, 0)), 'unblockable');
+      },
+    },
+    ...[0, 1, 2, 3, 4, 5].map((idx) => ({
+      time: 0.2 + idx * 0.14,
+      execute: ({ caster, world, aimPoint }: SkillExecutionContext) => {
       const opp = world.getOpponentOf(caster);
       const baseTarget = opp && opp.isAlive ? opp.body.position.clone() : aimPoint.clone();
       const angle = (idx / 6) * Math.PI * 2;
@@ -348,6 +358,7 @@ const skillR: SkillDefinition = {
       });
     },
   })),
+  ],
 };
 
 export const ARCANIST_BLUEPRINT: CharacterBlueprint = {

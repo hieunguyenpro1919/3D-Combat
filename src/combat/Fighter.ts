@@ -180,6 +180,11 @@ export class Fighter {
     this.slowTimer = Math.max(this.slowTimer, duration);
   }
 
+  public clearSlow(): void {
+    this.slowFactor = 1.0;
+    this.slowTimer = 0;
+  }
+
   public activateAegisCounter(durationSec: number, onCounter: (attacker: Fighter) => void): void {
     this.aegisCounterTimer = durationSec;
     this.aegisCounterCallback = onCounter;
@@ -445,7 +450,7 @@ export class Fighter {
       return { outcome: 'HIT', finalDamage: totalDamage, staggerTriggered: false, markDetonated };
     }
 
-    // Poise & Hitstun check
+    // Poise, Hard Stun & Hitstun check
     this.poise = Math.max(0, this.poise - payload.poiseDamage);
     const hasSuperArmor = this.state === 'SKILL_CAST' && Boolean(this.skillRunner.currentSkill?.poiseArmor);
     let staggerTriggered = false;
@@ -453,6 +458,14 @@ export class Fighter {
     if (this.poise <= 0 && this.state !== 'STAGGERED') {
       this.triggerStagger(world);
       staggerTriggered = true;
+    } else if (payload.stunDuration && payload.stunDuration > 0) {
+      this.skillRunner.cancel();
+      this.state = 'STAGGERED';
+      this.stateTimer = Math.max(this.stateTimer, payload.stunDuration);
+      staggerTriggered = true;
+      world.audio?.playStagger();
+      world.vfx?.spawnShockwave(this.body.position, 0x38bdf8, 2.8, 0.35);
+      world.spawnFloatingText(this.centerWorldPos.clone().add(new THREE.Vector3(0, 0.45, 0)), 'STUNNED!', '#38bdf8');
     } else if (!hasSuperArmor && this.state !== 'STAGGERED' && payload.hitstun > 0) {
       this.skillRunner.cancel();
       this.state = 'HITSTUN';

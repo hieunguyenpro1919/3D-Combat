@@ -56,11 +56,12 @@ const basic2: SkillDefinition = {
   id: 'vanguard_b2',
   name: 'Rising Arc',
   slot: 'basic',
-  description: 'Đòn chém ngược chéo lên tạo đà nối chiêu.',
+  description: 'Đòn chém ngược chéo lên có Super Armor tạo đà nối chiêu.',
   cooldown: 0,
   totalDuration: 0.5,
   windupEnd: 0.14,
   activeEnd: 0.29,
+  poiseArmor: true,
   enableTrail: 'R',
   rootMotion: (t, dt, caster) =>
     t < 0.22 ? caster.forwardVector.multiplyScalar(5.2 * dt) : new THREE.Vector3(),
@@ -121,11 +122,18 @@ const basic3: SkillDefinition = {
   ],
   events: [
     {
+      time: 0.04,
+      execute: ({ caster, world }) => {
+        world.vfx?.spawnTelegraphGlint(caster.centerWorldPos.clone().add(new THREE.Vector3(0, 0.75, 0)), 'parryable');
+      },
+    },
+    {
       time: 0.26,
       execute: ({ caster, world }) => {
         world.audio?.playSwing(0.65);
         const impactPos = caster.body.position.clone().addScaledVector(caster.forwardVector, 2.3);
         world.vfx?.spawnShockwave(impactPos, GOLD, 2.8, 0.3);
+        world.vfx?.spawnGroundCrack(impactPos, 3.0, GOLD, 1.3);
         world.vfx?.spawnBurst(impactPos.clone().add(new THREE.Vector3(0, 0.3, 0)), GOLD, 16, 7.5, 1.0);
         world.addCameraShake(0.18, 0.16);
         world.applyShapeHit(
@@ -155,7 +163,7 @@ const skillQ: SkillDefinition = {
   id: 'vanguard_q',
   name: 'Blade Rush',
   slot: 'Q',
-  description: 'Lao vọt tới trước 9m chém xuyên mục tiêu với Super Armor.',
+  description: 'Lao vọt tới trước 9m chém gây Choáng 1.1s & phá 65 Poise (khắc chế Sát thủ).',
   cooldown: 5.0,
   totalDuration: 0.54,
   windupEnd: 0.1,
@@ -198,9 +206,10 @@ const skillQ: SkillDefinition = {
           },
           {
             damage: 115,
-            poiseDamage: 38,
-            knockback: caster.forwardVector.multiplyScalar(8.5),
+            poiseDamage: 65,
+            knockback: caster.forwardVector.multiplyScalar(2.4),
             hitstun: 0.4,
+            stunDuration: 1.1,
             ultGainOnHit: 16,
             heavy: true,
             colorHex: CYAN,
@@ -339,9 +348,12 @@ const skillR: SkillDefinition = {
   ],
   events: [
     {
-      time: 0.05,
+      time: 0.04,
       execute: ({ caster, world }) => {
         world.audio?.playCast(240, 740);
+        world.triggerUltCinematic(0.5);
+        world.vfx?.spawnChargeAura(caster.centerWorldPos, GOLD, 20, 2.8);
+        world.vfx?.spawnTelegraphGlint(caster.centerWorldPos.clone().add(new THREE.Vector3(0, 1.0, 0)), 'unblockable');
         const landing = caster.body.position.clone().addScaledVector(caster.forwardVector, 3.6);
         world.vfx?.spawnTelegraphRing(landing, 6.5, GOLD, 0.46);
       },
@@ -353,6 +365,7 @@ const skillR: SkillDefinition = {
         const impact = caster.body.position.clone().addScaledVector(caster.forwardVector, 1.1);
         world.audio?.playExplosion();
         world.addCameraShake(0.55, 0.42);
+        world.vfx?.spawnGroundCrack(impact, 6.8, GOLD, 2.3);
         world.vfx?.spawnShockwave(impact, GOLD, 6.8, 0.5);
         world.vfx?.spawnShockwave(impact, CYAN, 4.5, 0.36);
         world.vfx?.spawnBurst(impact.clone().add(new THREE.Vector3(0, 0.5, 0)), GOLD, 42, 13, 1.5);
@@ -391,8 +404,8 @@ export const VANGUARD_BLUEPRINT: CharacterBlueprint = {
     maxHp: 1150,
     maxStamina: 115,
     staminaRegen: 26,
-    maxPoise: 125,
-    poiseRegen: 16,
+    maxPoise: 145,
+    poiseRegen: 20,
     moveSpeed: 6.9,
     dashSpeed: 19.5,
     radius: 0.58,

@@ -8,6 +8,10 @@ export class Arena {
   public readonly pillars: CylinderObstacle[] = [];
 
   private floorMaterial!: THREE.MeshStandardMaterial;
+  private rimMaterial!: THREE.MeshStandardMaterial;
+  private pillarGlowMaterial!: THREE.MeshStandardMaterial;
+  private barrierMaterial!: THREE.MeshBasicMaterial;
+  private dustMaterial!: THREE.PointsMaterial;
   private barrierRing!: THREE.Mesh;
   private dustPoints!: THREE.Points;
   private readonly pillarRings: THREE.Mesh[] = [];
@@ -42,14 +46,14 @@ export class Arena {
     // Outer metallic rim bevel
     const rimGeo = new THREE.TorusGeometry(Arena.RADIUS, 0.34, 16, 96);
     rimGeo.rotateX(Math.PI / 2);
-    const rimMat = new THREE.MeshStandardMaterial({
+    this.rimMaterial = new THREE.MeshStandardMaterial({
       color: 0x1e293b,
       emissive: 0x38bdf8,
       emissiveIntensity: 0.45,
       metalness: 0.85,
       roughness: 0.25,
     });
-    const rimMesh = new THREE.Mesh(rimGeo, rimMat);
+    const rimMesh = new THREE.Mesh(rimGeo, this.rimMaterial);
     rimMesh.position.y = 0.02;
     this.group.add(rimMesh);
   }
@@ -153,7 +157,7 @@ export class Arena {
 
   private buildBoundaryBarrier(): void {
     const geo = new THREE.CylinderGeometry(Arena.RADIUS, Arena.RADIUS, 2.2, 72, 1, true);
-    const mat = new THREE.MeshBasicMaterial({
+    this.barrierMaterial = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
       opacity: 0.07,
@@ -161,7 +165,7 @@ export class Arena {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
-    this.barrierRing = new THREE.Mesh(geo, mat);
+    this.barrierRing = new THREE.Mesh(geo, this.barrierMaterial);
     this.barrierRing.position.y = 1.1;
     this.group.add(this.barrierRing);
   }
@@ -178,12 +182,13 @@ export class Arena {
       metalness: 0.35,
     });
 
-    const glowMat = new THREE.MeshStandardMaterial({
+    this.pillarGlowMaterial = new THREE.MeshStandardMaterial({
       color: 0x38bdf8,
       emissive: 0x38bdf8,
       emissiveIntensity: 2.2,
       roughness: 0.2,
     });
+    const glowMat = this.pillarGlowMaterial;
 
     for (let i = 0; i < pillarCount; i++) {
       // Offset by 30 deg so spawn line (Z axis) is completely clear
@@ -266,7 +271,7 @@ export class Arena {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    const mat = new THREE.PointsMaterial({
+    this.dustMaterial = new THREE.PointsMaterial({
       color: 0x7dd3fc,
       size: 0.14,
       transparent: true,
@@ -274,8 +279,17 @@ export class Arena {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    this.dustPoints = new THREE.Points(geo, mat);
+    this.dustPoints = new THREE.Points(geo, this.dustMaterial);
     this.group.add(this.dustPoints);
+  }
+
+  public setThemeColor(hexColor: number): void {
+    this.floorMaterial.emissive.setHex(hexColor);
+    this.rimMaterial.emissive.setHex(hexColor);
+    this.pillarGlowMaterial.color.setHex(hexColor);
+    this.pillarGlowMaterial.emissive.setHex(hexColor);
+    this.barrierMaterial.color.setHex(hexColor);
+    this.dustMaterial.color.setHex(hexColor);
   }
 
   public update(dt: number): void {

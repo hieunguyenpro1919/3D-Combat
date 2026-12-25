@@ -1,6 +1,13 @@
 import * as THREE from 'three';
-import type { CombatWorldAPI, GroundZoneConfig, ProjectileConfig } from './CombatTypes';
-import { testAttackShapeVsCapsule } from '@/physics/SpatialSolver';
+import type {
+  CombatWorldAPI,
+  ExpandingRingWaveConfig,
+  GroundZoneConfig,
+  ProjectileConfig,
+  SweepingBeamConfig,
+} from './CombatTypes';
+import { clipBeamAgainstPillars, testAttackShapeVsCapsule } from '@/physics/SpatialSolver';
+import { createShockwaveRingMaterial } from '@/vfx/CombatShaders';
 
 interface ActiveProjectile {
   cfg: ProjectileConfig;
@@ -17,10 +24,29 @@ interface ActiveGroundZone {
   mesh: THREE.Group | null;
 }
 
+interface ActiveRingWave {
+  cfg: ExpandingRingWaveConfig;
+  currentRadius: number;
+  hitIds: Set<string>;
+  mesh: THREE.Mesh | null;
+  mat: THREE.ShaderMaterial | null;
+}
+
+interface ActiveSweepingBeam {
+  cfg: SweepingBeamConfig;
+  age: number;
+  tickCooldown: number;
+  meshGroup: THREE.Group | null;
+  outerMesh: THREE.Mesh | null;
+  coreMesh: THREE.Mesh | null;
+}
+
 export class ProjectileManager {
   private readonly scene: THREE.Scene | null;
   private readonly projectiles: ActiveProjectile[] = [];
   private readonly zones: ActiveGroundZone[] = [];
+  private readonly ringWaves: ActiveRingWave[] = [];
+  private readonly sweepingBeams: ActiveSweepingBeam[] = [];
 
   constructor(scene: THREE.Scene | null) {
     this.scene = scene;
@@ -79,10 +105,74 @@ export class ProjectileManager {
       this.scene.add(mesh);
     }
 
-    this.zones.push({
+    this.zones.push({ cfg, age: 0, mesh });
+  }
+
+  public spawnRingWave(cfg: ExpandingRingWaveConfig): void {
+    let mesh: THREE.Mesh | null = null;
+    let mat: THREE.ShaderMaterial | null = null;
+    if (this.scene) {
+      const geo = new THREE.PlaneGeometry(2, 2);
+      geo.rotateX(-Math.PI / 2);
+      mat = createShockwaveRingMaterial(cfg.colorHex);
+      mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(cfg.center.x, 0.14, cfg.center.z);
+      mesh.scale.setScalar(cfg.startRadius);
+      this.scene.add(mesh);
+    }
+
+    this.ringWaves.push({
+      cfg,
+      currentRadius: cfg.startRadius,
+      hitIds: new Set(),
+      mesh,
+      mat,
+    });
+  }
+
+  public spawnSweepingBeam(cfg: SweepingBeamConfig): void {
+    let meshGroup: THREE.Group | null = null;
+    let outerMesh: THREE.Mesh | null = null;
+    let coreMesh: THREE.Mesh | null = null;
+
+    if (this.scene) {
+      meshGroup = new THREE.Group();
+      const outerGeo = new THREE.CylinderGeometry(cfg.radius, cfg.radius, 1, 12, 1, true);
+      outerGeo.translate(0, 0.5, 0);
+      outerGeo.rotateX(-Math.PI / 2);
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: cfg.colorHex,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+
+      const coreGeo = new THREE.CylinderGeometry(cfg.radius * 0.42, cfg.radius * 0.42, 1, 8);
+      coreGeo.translate(0, 0.5, 0);
+      coreGeo.rotateX(-Math.PI / 2);
+      const coreMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 1,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+
+      outerMesh = new THREE.Mesh(outerGeo, outerMat);
+      coreMesh = new THREE.Mesh(coreGeo, coreMat);
+      meshGroup.add(outerMesh, coreMesh);
+      this.scene.add(meshGroup);
+    }
+
+    this.sweepingBeams.push({
       cfg,
       age: 0,
-      mesh,
+      tickCooldown: 0,
+      meshGroup,
+      outerMesh,
+      coreMesh,
     });
   }
 
@@ -122,7 +212,6 @@ export class ProjectileManager {
       return group;
     }
 
-    // Default glowing orb
     const group = new THREE.Group();
     const outer = new THREE.Mesh(new THREE.SphereGeometry(cfg.radius, 14, 14), mat);
     const core = new THREE.Mesh(
@@ -134,7 +223,13 @@ export class ProjectileManager {
   }
 
   public update(dt: number, world: CombatWorldAPI): void {
-    // Update projectiles
+    this.updateProjectiles(dt, world);
+    this.updateGroundZones(dt, world);
+    this.updateRingWaves(dt, world);
+    this.updateSweepingBeams(dt, world);
+  }
+
+  private updateProjectiles(dt: number, world: CombatWorldAPI): void {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       if (p.cfg.gravity) {
@@ -155,18 +250,15 @@ export class ProjectileManager {
 
       let destroy = false;
 
-      // Ground impact (especially for meteors)
       if (p.position.y <= 0.12) {
         p.position.y = 0.12;
         destroy = true;
       }
 
-      // Arena boundary check
       if (Math.hypot(p.position.x, p.position.z) > world.arenaRadius + 1.5 || p.traveled >= p.cfg.maxRange) {
         destroy = true;
       }
 
-      // Pillar collision check
       if (!destroy) {
         for (const pillar of world.pillars) {
           if (p.position.y <= pillar.height) {
@@ -179,7 +271,6 @@ export class ProjectileManager {
         }
       }
 
-      // Opponent collision check
       const target = world.getOpponentOf(p.cfg.owner);
       if (!destroy && target && target.isAlive && !p.hitIds.has(target.id)) {
         const hit = testAttackShapeVsCapsule(
@@ -229,8 +320,9 @@ export class ProjectileManager {
         this.projectiles.splice(i, 1);
       }
     }
+  }
 
-    // Update ground zones (e.g. Arcanist Gravity Sigil)
+  private updateGroundZones(dt: number, world: CombatWorldAPI): void {
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const z = this.zones[i];
       z.age += dt;
@@ -278,11 +370,85 @@ export class ProjectileManager {
     }
   }
 
+  private updateRingWaves(dt: number, world: CombatWorldAPI): void {
+    for (let i = this.ringWaves.length - 1; i >= 0; i--) {
+      const w = this.ringWaves[i];
+      w.currentRadius += w.cfg.expandSpeed * dt;
+
+      if (w.mesh && w.mat) {
+        w.mesh.scale.setScalar(w.currentRadius);
+        const progress = (w.currentRadius - w.cfg.startRadius) / Math.max(0.1, w.cfg.maxRadius - w.cfg.startRadius);
+        w.mat.uniforms.uOpacity.value = Math.max(0, 1 - progress * 0.75);
+      }
+
+      const target = world.getOpponentOf(w.cfg.owner);
+      if (target && target.isAlive && !w.hitIds.has(target.id)) {
+        const dist = Math.hypot(
+          target.body.position.x - w.cfg.center.x,
+          target.body.position.z - w.cfg.center.z,
+        );
+        const inRingBand = Math.abs(dist - w.currentRadius) <= w.cfg.thickness * 0.5 + target.body.radius * 0.5;
+        // Jumping above maxHitHeight cleanly jumps over the ground wave!
+        if (inRingBand && target.body.position.y <= w.cfg.maxHitHeight) {
+          w.hitIds.add(target.id);
+          target.receiveHit(w.cfg.payload, w.cfg.owner, world);
+        }
+      }
+
+      if (w.currentRadius >= w.cfg.maxRadius) {
+        this.removeMesh(w.mesh);
+        this.ringWaves.splice(i, 1);
+      }
+    }
+  }
+
+  private updateSweepingBeams(dt: number, world: CombatWorldAPI): void {
+    for (let i = this.sweepingBeams.length - 1; i >= 0; i--) {
+      const b = this.sweepingBeams[i];
+      b.age += dt;
+      b.tickCooldown -= dt;
+
+      if (!b.cfg.owner.isAlive || b.cfg.owner.state === 'STAGGERED' || b.age >= b.cfg.duration) {
+        this.removeMesh(b.meshGroup);
+        this.sweepingBeams.splice(i, 1);
+        continue;
+      }
+
+      const progress = b.age / b.cfg.duration;
+      const currentYaw = b.cfg.startYaw + b.cfg.sweepAngleRad * progress;
+      b.cfg.owner.facingYaw = currentYaw;
+
+      const start = b.cfg.owner.centerWorldPos.clone();
+      const dir = new THREE.Vector3(-Math.sin(currentYaw), 0, -Math.cos(currentYaw)).normalize();
+      const clippedLen = clipBeamAgainstPillars(start, dir, b.cfg.length, world.pillars, 0.14);
+
+      if (b.meshGroup && b.outerMesh && b.coreMesh) {
+        b.meshGroup.position.copy(start);
+        b.meshGroup.rotation.y = currentYaw;
+        b.outerMesh.scale.set(1, 1, clippedLen);
+        b.coreMesh.scale.set(1, 1, clippedLen);
+      }
+
+      if (b.tickCooldown <= 0) {
+        b.tickCooldown = b.cfg.tickInterval;
+        world.applyShapeHit(
+          b.cfg.owner,
+          { kind: 'beam', start, direction: dir, length: b.cfg.length, radius: b.cfg.radius },
+          b.cfg.payload,
+        );
+      }
+    }
+  }
+
   public clear(): void {
     for (const p of this.projectiles) this.removeMesh(p.mesh);
     this.projectiles.length = 0;
     for (const z of this.zones) this.removeMesh(z.mesh);
     this.zones.length = 0;
+    for (const w of this.ringWaves) this.removeMesh(w.mesh);
+    this.ringWaves.length = 0;
+    for (const b of this.sweepingBeams) this.removeMesh(b.meshGroup);
+    this.sweepingBeams.length = 0;
   }
 
   private removeMesh(obj: THREE.Object3D | null): void {
@@ -297,4 +463,3 @@ export class ProjectileManager {
     this.scene.remove(obj);
   }
 }
-

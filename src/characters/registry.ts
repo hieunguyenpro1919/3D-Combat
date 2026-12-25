@@ -3,6 +3,7 @@ import type { CharacterBlueprint } from '@/combat/CombatTypes';
 import { VANGUARD_BLUEPRINT } from './vanguard';
 import { ARCANIST_BLUEPRINT } from './arcanist';
 import { PHANTOM_BLUEPRINT } from './phantom';
+import { BOSS_WARDEN_BLUEPRINT } from './bossWarden';
 
 export const CHARACTER_LIST: readonly CharacterBlueprint[] = [
   VANGUARD_BLUEPRINT,
@@ -14,9 +15,9 @@ export const CHARACTER_MAP: Record<ArchetypeId, CharacterBlueprint> = {
   vanguard: VANGUARD_BLUEPRINT,
   arcanist: ARCANIST_BLUEPRINT,
   phantom: PHANTOM_BLUEPRINT,
+  boss_warden: BOSS_WARDEN_BLUEPRINT,
 };
 
 export function getCharacterBlueprint(id: ArchetypeId): CharacterBlueprint {
   return CHARACTER_MAP[id];
 }
-

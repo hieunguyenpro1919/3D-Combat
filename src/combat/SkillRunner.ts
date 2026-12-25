@@ -43,27 +43,38 @@ export class SkillRunner {
 
   /** Returns root motion displacement vector for this step if any */
   public update(dt: number): { rootMotion: THREE.Vector3 | null; finished: boolean } {
-    if (!this.currentSkill || !this.ctx) {
+    const skill = this.currentSkill;
+    const ctx = this.ctx;
+    if (!skill || !ctx) {
       return { rootMotion: null, finished: false };
     }
 
     const prevTime = this.elapsed;
     this.elapsed += dt;
 
-    for (let i = 0; i < this.currentSkill.events.length; i++) {
-      const ev = this.currentSkill.events[i];
+    for (let i = 0; i < skill.events.length; i++) {
+      // Stop immediately if a counter/parry/hitstun cancelled or replaced this skill
+      if (this.currentSkill !== skill || !this.ctx) {
+        return { rootMotion: null, finished: false };
+      }
+      const ev = skill.events[i];
       if (!this.firedIndices.has(i) && this.elapsed >= ev.time && prevTime <= this.elapsed) {
         this.firedIndices.add(i);
-        ev.execute(this.ctx);
+        ev.execute(ctx);
       }
     }
 
-    let rootMotion: THREE.Vector3 | null = null;
-    if (this.currentSkill.rootMotion) {
-      rootMotion = this.currentSkill.rootMotion(this.elapsed, dt, this.ctx.caster, this.ctx);
+    // Re-check after executing timeline events (e.g. Aegis Counter / Perfect Parry interrupted caster)
+    if (this.currentSkill !== skill || !this.ctx) {
+      return { rootMotion: null, finished: false };
     }
 
-    if (this.elapsed >= this.currentSkill.totalDuration) {
+    let rootMotion: THREE.Vector3 | null = null;
+    if (skill.rootMotion) {
+      rootMotion = skill.rootMotion(this.elapsed, dt, ctx.caster, ctx);
+    }
+
+    if (this.elapsed >= skill.totalDuration) {
       this.cancel();
       return { rootMotion, finished: true };
     }

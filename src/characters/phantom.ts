@@ -39,7 +39,7 @@ const basic1: SkillDefinition = {
           },
           {
             damage: 38,
-            poiseDamage: 12,
+            poiseDamage: 9,
             knockback: caster.forwardVector.multiplyScalar(2.0),
             hitstun: 0.2,
             ultGainOnHit: 6,
@@ -86,7 +86,7 @@ const basic2: SkillDefinition = {
           },
           {
             damage: 40,
-            poiseDamage: 13,
+            poiseDamage: 10,
             knockback: caster.forwardVector.multiplyScalar(2.2),
             hitstun: 0.2,
             ultGainOnHit: 6,
@@ -134,7 +134,7 @@ const basic3: SkillDefinition = {
           },
           {
             damage: 58,
-            poiseDamage: 20,
+            poiseDamage: 16,
             knockback: caster.forwardVector.multiplyScalar(3.5),
             hitstun: 0.26,
             ultGainOnHit: 8,
@@ -247,12 +247,12 @@ const skillE: SkillDefinition = {
   id: 'phantom_e',
   name: 'Shadowstep',
   slot: 'E',
-  description: 'Dịch chuyển tức thời ra sau lưng kẻ địch bị gắn Shadow Mark kèm nhát chém kích nổ ấn.',
+  description: 'Dịch chuyển bất tử (i-frame) & giải làm chậm ra sau lưng mục tiêu bị gắn Shadow Mark để kích nổ ấn.',
   cooldown: 7.0,
   totalDuration: 0.44,
   windupEnd: 0.12,
-  activeEnd: 0.28,
-  invulnerable: false,
+  activeEnd: 0.25,
+  invulnerable: true,
   enableTrail: 'BOTH',
   poseTrack: [
     { time: 0, pose: { pelvisY: 0.72, torso: { x: 0.5 }, shoulderR: { x: -0.6 }, shoulderL: { x: -0.6 } } },
@@ -263,6 +263,7 @@ const skillE: SkillDefinition = {
     {
       time: 0.08,
       execute: ({ caster, world }) => {
+        caster.clearSlow();
         world.audio?.playDash();
         world.vfx?.spawnAfterimage(caster.body.position, caster.facingYaw, CRIMSON, 0.36);
         world.vfx?.spawnBurst(caster.centerWorldPos, DEEP_RED, 14, 7, 0.8);
@@ -382,6 +383,14 @@ const skillR: SkillDefinition = {
     { time: 1.22, pose: { pelvisY: 0.85, torso: { x: 0.2, y: 0 } } },
   ],
   events: [
+    {
+      time: 0.03,
+      execute: ({ caster, world }) => {
+        world.triggerUltCinematic(0.45);
+        world.vfx?.spawnChargeAura(caster.centerWorldPos, CRIMSON, 18, 2.4);
+        world.vfx?.spawnTelegraphGlint(caster.centerWorldPos.clone().add(new THREE.Vector3(0, 0.7, 0)), 'unblockable');
+      },
+    },
     ...[0, 1, 2, 3, 4].map((idx) => ({
       time: 0.14 + idx * 0.14,
       execute: ({ caster, world }: { caster: import('@/combat/Fighter').Fighter; world: import('@/combat/CombatTypes').CombatWorldAPI }) => {
@@ -411,7 +420,7 @@ const skillR: SkillDefinition = {
           { kind: 'sphere', center: caster.centerWorldPos.clone().addScaledVector(caster.forwardVector, 1.3), radius: 3.1 },
           {
             damage: 38,
-            poiseDamage: 12,
+            poiseDamage: 9,
             knockback: new THREE.Vector3(0, 0.5, 0),
             hitstun: 0.25,
             ultGainOnHit: 0,

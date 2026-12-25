@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Fighter } from '@/combat/Fighter';
 import type { ActiveSkillSlot } from '@/combat/CombatTypes';
+import type { MatchRankResult, MatchStatsData } from '@/game/MatchStats';
 
 export class CombatHUD {
   private readonly root: HTMLElement;
@@ -23,6 +24,7 @@ export class CombatHUD {
   private playerPoiseFill!: HTMLElement;
   private playerHpText!: HTMLElement;
   private playerPipsEl!: HTMLElement;
+  private bossPhaseEl: HTMLElement | null = null;
   private trainingStatusEl: HTMLElement | null = null;
 
   private skillSlotEls!: Record<ActiveSkillSlot, { box: HTMLElement; cd: HTMLElement }>;
@@ -57,7 +59,8 @@ export class CombatHUD {
       <div class="enemy-hud">
         <div class="hud-top-row">
           <div class="fighter-label" style="color:${enemy.blueprint.accentCss}">
-            AI · ${enemy.blueprint.name}
+            ${enemy.blueprint.id === 'boss_warden' ? 'BOSS · ' : 'AI · '}${enemy.blueprint.name}
+            <span id="boss-phase-badge" style="margin-left:8px;font-size:0.72rem;padding:2px 7px;border-radius:6px;background:rgba(249,115,22,0.22);color:#fb923c;display:${enemy.blueprint.id === 'boss_warden' ? 'inline-block' : 'none'};">PHASE I</span>
           </div>
           <div style="display:flex;gap:12px;align-items:center;">
             <span id="enemy-hp-text" style="font-size:0.78rem;color:#cbd5e1;font-weight:700;"></span>
@@ -126,6 +129,7 @@ export class CombatHUD {
     this.playerPoiseFill = this.container.querySelector('#player-poise-fill')!;
     this.playerHpText = this.container.querySelector('#player-hp-text')!;
     this.playerPipsEl = this.container.querySelector('#player-pips')!;
+    this.bossPhaseEl = this.container.querySelector('#boss-phase-badge');
     this.trainingStatusEl = this.container.querySelector('#training-status');
 
     this.skillSlotEls = {
@@ -147,6 +151,65 @@ export class CombatHUD {
     if (this.trainingStatusEl) {
       this.trainingStatusEl.textContent = text;
     }
+  }
+
+  public setBossPhase(phase: 1 | 2): void {
+    if (!this.bossPhaseEl) return;
+    if (phase === 2) {
+      this.bossPhaseEl.textContent = 'PHASE II · ENRAGED';
+      this.bossPhaseEl.style.background = 'rgba(255, 42, 85, 0.28)';
+      this.bossPhaseEl.style.color = '#ff2a55';
+    } else {
+      this.bossPhaseEl.textContent = 'PHASE I';
+      this.bossPhaseEl.style.background = 'rgba(249, 115, 22, 0.22)';
+      this.bossPhaseEl.style.color = '#fb923c';
+    }
+  }
+
+  public showRankModal(
+    title: string,
+    subtitle: string,
+    stats: MatchStatsData,
+    rank: MatchRankResult,
+    primaryLabel: string,
+    onPrimary: () => void,
+    secondaryLabel: string,
+    onSecondary: () => void,
+  ): void {
+    if (!this.modalEl) return;
+    this.modalEl.innerHTML = `
+      <div class="modal-box" style="max-width:480px;">
+        <h2>${title}</h2>
+        <p style="margin-bottom:14px;">${subtitle}</p>
+        <div style="display:flex;align-items:center;justify-content:center;gap:24px;margin-bottom:18px;background:rgba(8,12,24,0.75);padding:14px;border-radius:12px;border:1px solid ${rank.colorCss}55;">
+          <div style="text-align:center;">
+            <div style="font-size:0.72rem;color:#94a3b8;letter-spacing:0.12em;">RANK</div>
+            <div style="font-size:3.4rem;font-weight:900;line-height:1;color:${rank.colorCss};text-shadow:0 0 24px ${rank.colorCss}88;">${rank.grade}</div>
+            <div style="font-size:0.76rem;color:#cbd5e1;margin-top:4px;">${rank.score} PTS</div>
+          </div>
+          <div style="text-align:left;font-size:0.82rem;color:#cbd5e1;line-height:1.7;">
+            Sát thương gây ra: <strong style="color:#f8fafc;">${Math.round(stats.damageDealt)}</strong><br/>
+            Perfect Parry: <strong style="color:#fbbf24;">${stats.perfectParries}</strong><br/>
+            Lướt né (Evade): <strong style="color:#38bdf8;">${stats.evades}</strong><br/>
+            Phá Poise (Stagger): <strong style="color:#f59e0b;">${stats.staggersInflicted}</strong><br/>
+            Thời gian: <strong style="color:#f8fafc;">${stats.elapsedSec.toFixed(1)}s</strong>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-secondary" id="modal-sec">${secondaryLabel}</button>
+          <button class="btn-primary" id="modal-pri">${primaryLabel}</button>
+        </div>
+      </div>
+    `;
+    this.modalEl.style.display = 'flex';
+    this.modalEl.querySelector('#modal-pri')?.addEventListener('click', () => {
+      this.hideModal();
+      onPrimary();
+    });
+    this.modalEl.querySelector('#modal-sec')?.addEventListener('click', () => {
+      this.hideModal();
+      onSecondary();
+    });
   }
 
   public showBanner(title: string, subtitle = '', durationSec = 1.6): void {

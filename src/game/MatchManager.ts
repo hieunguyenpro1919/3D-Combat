@@ -8,14 +8,25 @@ import { VFXManager } from '@/vfx/VFXManager';
 import { SynthAudio } from '@/audio/SynthAudio';
 import { Fighter } from '@/combat/Fighter';
 import { ProjectileManager } from '@/combat/ProjectileManager';
-import type { CombatWorldAPI, DamagePayload, GroundZoneConfig, HitReport, ProjectileConfig } from '@/combat/CombatTypes';
+import { ProceduralRig } from '@/character/ProceduralRig';
+import { PoseAnimator } from '@/character/PoseAnimator';
+import type {
+  CombatWorldAPI,
+  DamagePayload,
+  ExpandingRingWaveConfig,
+  GroundZoneConfig,
+  HitReport,
+  ProjectileConfig,
+  SweepingBeamConfig,
+} from '@/combat/CombatTypes';
 import type { AttackShape, CylinderObstacle } from '@/physics/CollisionTypes';
 import { resolveFighterSeparation, testAttackShapeVsCapsule } from '@/physics/SpatialSolver';
 import { getCharacterBlueprint } from '@/characters/registry';
 import { PlayerController } from '@/controllers/PlayerController';
 import { AIController, type AIMode } from '@/controllers/AIController';
-import { LobbyUI, type MatchConfig } from '@/ui/LobbyUI';
+import { LobbyUI, type MatchConfig, type PlayableArchetypeId } from '@/ui/LobbyUI';
 import { CombatHUD } from '@/ui/CombatHUD';
+import { computeMatchRank, createEmptyMatchStats, type MatchStatsData } from './MatchStats';
 
 type MatchPhase = 'LOBBY' | 'INTRO' | 'FIGHTING' | 'ROUND_END' | 'MATCH_END';
 
@@ -34,16 +45,21 @@ export class MatchManager implements CombatWorldAPI {
   private readonly lobbyUI: LobbyUI;
   private readonly hud: CombatHUD;
 
+  // 3D Live Lobby Showcase
+  private showcaseRig: ProceduralRig | null = null;
+  private showcaseAnimator: PoseAnimator | null = null;
+  private showcaseYaw = 0.25;
+
   private phase: MatchPhase = 'LOBBY';
   private config: MatchConfig | null = null;
   private player: Fighter | null = null;
   private enemy: Fighter | null = null;
+  private stats: MatchStatsData = createEmptyMatchStats();
 
   private roundNumber = 1;
   private playerWins = 0;
   private enemyWins = 0;
   private phaseTimer = 0;
-  private lobbyOrbitAngle = 0;
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
     this.renderer = new Renderer(canvas);
@@ -56,8 +72,18 @@ export class MatchManager implements CombatWorldAPI {
     this.audio = new SynthAudio();
     this.projectiles = new ProjectileManager(this.renderer.scene);
 
+    this.aiController.setBossPhase2Callback(() => {
+      this.hud.setBossPhase(2);
+      this.hud.showBanner('PHASE II — ENRAGED', 'OBSIDIAN WARDEN MỞ KHÓA OBLIVION SWEEP!', 2.4);
+      this.audio.setBgmIntensity('boss_p2');
+    });
+
     this.hud = new CombatHUD(uiRoot);
-    this.lobbyUI = new LobbyUI(uiRoot, (cfg) => this.startMatch(cfg));
+    this.lobbyUI = new LobbyUI(
+      uiRoot,
+      (cfg) => this.startMatch(cfg),
+      (arch) => this.setLobbyShowcase(arch),
+    );
 
     this.input.onPointerLockChange((locked) => {
       if (this.phase === 'LOBBY' || this.phase === 'MATCH_END') return;
@@ -78,7 +104,7 @@ export class MatchManager implements CombatWorldAPI {
       }
     });
 
-    window.addEventListener('keydown', this.handleTrainingHotkeys);
+    window.addEventListener('keydown', this.handleGlobalHotkeys);
 
     this.loop = new GameLoop(
       (dt) => this.fixedUpdate(dt),
@@ -108,7 +134,20 @@ export class MatchManager implements CombatWorldAPI {
     if (!testAttackShapeVsCapsule(shape, target.body, this.arena.pillars)) {
       return null;
     }
-    return target.receiveHit(payload, attacker, this);
+    const report = target.receiveHit(payload, attacker, this);
+    this.recordHitStats(attacker, target, report);
+    return report;
+  }
+
+  private recordHitStats(attacker: Fighter, target: Fighter, report: HitReport): void {
+    if (attacker === this.player) {
+      this.stats.damageDealt += report.finalDamage;
+      if (report.staggerTriggered) this.stats.staggersInflicted++;
+    } else if (target === this.player) {
+      this.stats.damageTaken += report.finalDamage;
+      if (report.outcome === 'PARRIED') this.stats.perfectParries++;
+      if (report.outcome === 'EVADED') this.stats.evades++;
+    }
   }
 
   public spawnProjectile(cfg: ProjectileConfig): void {
@@ -119,6 +158,14 @@ export class MatchManager implements CombatWorldAPI {
     this.projectiles.spawnGroundZone(cfg);
   }
 
+  public spawnRingWave(cfg: ExpandingRingWaveConfig): void {
+    this.projectiles.spawnRingWave(cfg);
+  }
+
+  public spawnSweepingBeam(cfg: SweepingBeamConfig): void {
+    this.projectiles.spawnSweepingBeam(cfg);
+  }
+
   public triggerHitstop(durationSec: number): void {
     this.loop.triggerHitstop(durationSec);
   }
@@ -127,30 +174,65 @@ export class MatchManager implements CombatWorldAPI {
     this.tpCam.addShake(intensity, durationSec);
   }
 
+  public triggerUltCinematic(durationSec = 0.48): void {
+    this.tpCam.triggerUltCinematic(durationSec);
+  }
+
+  public setArenaThemeColor(colorHex: number): void {
+    this.arena.setThemeColor(colorHex);
+  }
+
   public spawnFloatingText(worldPos: THREE.Vector3, text: string, colorCss: string): void {
     this.hud.spawnFloatingText(worldPos, text, colorCss, this.renderer.camera);
   }
 
+  private setLobbyShowcase(arch: PlayableArchetypeId): void {
+    this.clearLobbyShowcase();
+    const bp = getCharacterBlueprint(arch);
+    this.showcaseRig = new ProceduralRig(bp.visual);
+    this.showcaseRig.root.position.set(0, 0, 0);
+    this.showcaseYaw = Math.PI; // face toward camera at +Z
+    this.showcaseRig.root.rotation.y = this.showcaseYaw;
+    this.showcaseAnimator = new PoseAnimator(this.showcaseRig, arch);
+    this.renderer.scene.add(this.showcaseRig.root);
+    this.arena.setThemeColor(bp.visual.accentColor);
+    this.vfx.spawnShockwave(new THREE.Vector3(0, 0, 0), bp.visual.accentColor, 3.2, 0.45);
+    this.vfx.spawnBurst(new THREE.Vector3(0, 1.0, 0), bp.visual.accentColor, 18, 6.0, 0.9);
+  }
+
+  private clearLobbyShowcase(): void {
+    if (this.showcaseRig) {
+      this.renderer.scene.remove(this.showcaseRig.root);
+      this.showcaseRig = null;
+      this.showcaseAnimator = null;
+    }
+  }
+
   private startMatch(cfg: MatchConfig): void {
     this.audio.unlock();
+    this.clearLobbyShowcase();
     this.config = cfg;
     this.lobbyUI.hide();
     this.cleanupFighters();
+    this.arena.setThemeColor(cfg.gameMode === 'boss' ? 0xf97316 : 0x38bdf8);
 
     this.player = new Fighter('player', getCharacterBlueprint(cfg.playerArchetype), this.renderer.scene);
     this.enemy = new Fighter('enemy', getCharacterBlueprint(cfg.enemyArchetype), this.renderer.scene);
 
     const isTraining = cfg.gameMode === 'training';
     this.player.fastCooldowns = isTraining;
-    this.aiController.mode = isTraining ? 'dummy_idle' : cfg.difficulty;
+    this.aiController.mode =
+      cfg.gameMode === 'boss' ? 'boss_warden' : isTraining ? 'dummy_idle' : cfg.difficulty;
 
     this.roundNumber = 1;
     this.playerWins = 0;
     this.enemyWins = 0;
+    this.stats = createEmptyMatchStats();
 
     this.hud.mount(this.player, this.enemy, isTraining);
     this.input.enabled = true;
     this.input.requestLock();
+    this.audio.setBgmIntensity('combat');
 
     this.beginRound();
   }
@@ -160,6 +242,7 @@ export class MatchManager implements CombatWorldAPI {
     this.loop.resetModifiers();
     this.projectiles.clear();
     this.vfx.clear();
+    this.aiController.resetForRound();
 
     this.player.resetForRound(new THREE.Vector3(0, 0, 9.5), 0);
     this.enemy.resetForRound(new THREE.Vector3(0, 0, -9.5), Math.PI);
@@ -169,7 +252,13 @@ export class MatchManager implements CombatWorldAPI {
     if (this.config.gameMode === 'training') {
       this.player.ultGauge = 100;
       this.phase = 'FIGHTING';
-      this.hud.showBanner('TRAINING ROOM', 'Phím 1-3 đổi hành vi Dummy · Phím 4 nạp 100% Ult', 2.0);
+      this.hud.showBanner('TRAINING ROOM', 'Phím 1-3 đổi Dummy · Phím 4 nạp 100% Ult · Phím M tắt BGM', 2.2);
+    } else if (this.config.gameMode === 'boss') {
+      this.hud.setBossPhase(1);
+      this.phase = 'INTRO';
+      this.phaseTimer = 1.65;
+      this.audio.playRoundBell();
+      this.hud.showBanner('BOSS RAID', 'OBSIDIAN WARDEN — NHẢY QUA SÓNG & NẤP SAU CỘT ĐÁ', 1.6);
     } else {
       this.phase = 'INTRO';
       this.phaseTimer = 1.45;
@@ -186,6 +275,7 @@ export class MatchManager implements CombatWorldAPI {
     this.cleanupFighters();
     this.projectiles.clear();
     this.vfx.clear();
+    this.audio.setBgmIntensity('lobby');
     this.phase = 'LOBBY';
     this.lobbyUI.show();
   }
@@ -201,7 +291,15 @@ export class MatchManager implements CombatWorldAPI {
     }
   }
 
-  private readonly handleTrainingHotkeys = (e: KeyboardEvent): void => {
+  private readonly handleGlobalHotkeys = (e: KeyboardEvent): void => {
+    if (e.code === 'KeyM') {
+      const muted = this.audio.toggleMute();
+      if (this.phase === 'FIGHTING') {
+        this.hud.showBanner(muted ? 'AUDIO MUTED' : 'AUDIO ON', '', 0.8);
+      }
+      return;
+    }
+
     if (this.phase !== 'FIGHTING' || !this.config || this.config.gameMode !== 'training') return;
     if (!this.player || !this.enemy) return;
 
@@ -212,6 +310,8 @@ export class MatchManager implements CombatWorldAPI {
         dummy_fight: 'Tự đánh trả',
         normal: 'Normal',
         hard: 'Hard',
+        nightmare: 'Nightmare',
+        boss_warden: 'Boss',
       };
       this.hud.setTrainingStatus(
         `AI: ${modeNames[this.aiController.mode]} · Fast CD: ${this.player!.fastCooldowns ? 'BẬT' : 'TẮT'}`,
@@ -241,13 +341,9 @@ export class MatchManager implements CombatWorldAPI {
   };
 
   private fixedUpdate(dt: number): void {
-    if (this.phase === 'LOBBY') {
-      return;
-    }
-
+    if (this.phase === 'LOBBY') return;
     if (!this.player || !this.enemy || !this.config) return;
 
-    // Pause combat when pointer is unlocked during active fight
     if (!this.input.isPointerLocked && (this.phase === 'FIGHTING' || this.phase === 'INTRO')) {
       return;
     }
@@ -266,6 +362,7 @@ export class MatchManager implements CombatWorldAPI {
     }
 
     if (this.phase === 'FIGHTING') {
+      this.stats.elapsedSec += dt;
       this.playerController.update(dt, this.player, this.enemy, this.input, this.tpCam, this);
       this.aiController.update(dt, this.enemy, this.player, this);
 
@@ -274,11 +371,13 @@ export class MatchManager implements CombatWorldAPI {
       resolveFighterSeparation(this.player.body, this.enemy.body, Arena.RADIUS);
       this.projectiles.update(dt, this);
 
-      // Check round victory / training respawn
       if (!this.player.isAlive || !this.enemy.isAlive) {
         if (this.config.gameMode === 'training') {
           const dead = !this.enemy.isAlive ? this.enemy : this.player;
-          dead.resetForRound(dead === this.enemy ? new THREE.Vector3(0, 0, -9.5) : new THREE.Vector3(0, 0, 9.5), dead === this.enemy ? Math.PI : 0);
+          dead.resetForRound(
+            dead === this.enemy ? new THREE.Vector3(0, 0, -9.5) : new THREE.Vector3(0, 0, 9.5),
+            dead === this.enemy ? Math.PI : 0,
+          );
           this.hud.showBanner('DUMMY RESPAWNED', '', 0.9);
         } else {
           this.handleRoundFinished();
@@ -290,16 +389,28 @@ export class MatchManager implements CombatWorldAPI {
       this.enemy.fixedUpdate(dt, this);
       this.projectiles.update(dt, this);
       if (this.phaseTimer <= 0) {
-        if (this.playerWins >= 2 || this.enemyWins >= 2) {
+        const winsNeeded = this.config.gameMode === 'boss' ? 1 : 2;
+        if (this.playerWins >= winsNeeded || this.enemyWins >= winsNeeded) {
           this.phase = 'MATCH_END';
           this.input.exitLock();
-          const won = this.playerWins >= 2;
-          this.hud.showModal(
+          this.audio.setBgmIntensity('lobby');
+          const won = this.playerWins >= winsNeeded;
+          const rank = computeMatchRank(this.stats, won);
+          const subtitle =
+            this.config.gameMode === 'boss'
+              ? won
+                ? 'Bạn đã hạ gục Trùm Cổ Ngữ OBSIDIAN WARDEN!'
+                : 'Obsidian Warden đã áp đảo đấu trường.'
+              : `Tỉ số chung cuộc: ${this.playerWins} – ${this.enemyWins}`;
+
+          this.hud.showRankModal(
             won ? 'CHIẾN THẮNG!' : 'THẤT BẠI',
-            `Tỉ số chung cuộc: ${this.playerWins} – ${this.enemyWins}`,
+            subtitle,
+            this.stats,
+            rank,
             'Đấu Lại Ngay',
             () => this.startMatch(this.config!),
-            'Chọn Tướng Khác',
+            'Về Sảnh Chọn Tướng',
             () => this.returnToLobby(),
           );
         } else {
@@ -313,7 +424,7 @@ export class MatchManager implements CombatWorldAPI {
   }
 
   private handleRoundFinished(): void {
-    if (!this.player || !this.enemy) return;
+    if (!this.player || !this.enemy || !this.config) return;
     this.phase = 'ROUND_END';
     this.phaseTimer = 2.4;
     this.loop.triggerSlowMo(0.32, 1.0);
@@ -321,10 +432,22 @@ export class MatchManager implements CombatWorldAPI {
 
     if (this.player.isAlive) {
       this.playerWins++;
-      this.hud.showBanner('K.O.!', `Bạn thắng Hiệp ${this.roundNumber} (${this.playerWins} - ${this.enemyWins})`, 2.2);
+      this.hud.showBanner(
+        this.config.gameMode === 'boss' ? 'BOSS SLAIN!' : 'K.O.!',
+        this.config.gameMode === 'boss'
+          ? 'OBSIDIAN WARDEN ĐÃ BỊ TIÊU DIỆT'
+          : `Bạn thắng Hiệp ${this.roundNumber} (${this.playerWins} - ${this.enemyWins})`,
+        2.2,
+      );
     } else {
       this.enemyWins++;
-      this.hud.showBanner('DEFEATED', `AI thắng Hiệp ${this.roundNumber} (${this.playerWins} - ${this.enemyWins})`, 2.2);
+      this.hud.showBanner(
+        'DEFEATED',
+        this.config.gameMode === 'boss'
+          ? 'Bạn đã gục ngã trước Boss'
+          : `AI thắng Hiệp ${this.roundNumber} (${this.playerWins} - ${this.enemyWins})`,
+        2.2,
+      );
     }
   }
 
@@ -333,14 +456,14 @@ export class MatchManager implements CombatWorldAPI {
     this.vfx.update(frameDt);
 
     if (this.phase === 'LOBBY') {
-      this.lobbyOrbitAngle += frameDt * 0.16;
-      const r = 21;
-      this.renderer.camera.position.set(
-        Math.cos(this.lobbyOrbitAngle) * r,
-        9.5,
-        Math.sin(this.lobbyOrbitAngle) * r,
-      );
-      this.renderer.camera.lookAt(0, 1.5, 0);
+      if (this.showcaseRig && this.showcaseAnimator) {
+        this.showcaseYaw += frameDt * 0.55;
+        this.showcaseRig.root.rotation.y = this.showcaseYaw;
+        this.showcaseAnimator.update(frameDt, 'IDLE', 0, null, 0);
+        this.showcaseRig.updateVisualEffects(frameDt, 1.8);
+      }
+      this.renderer.camera.position.set(0, 1.95, 4.9);
+      this.renderer.camera.lookAt(0, 1.15, 0);
     } else if (this.player && this.enemy && this.config) {
       this.player.updateVisuals(frameDt);
       this.enemy.updateVisuals(frameDt);
@@ -356,7 +479,7 @@ export class MatchManager implements CombatWorldAPI {
         this.enemy,
         this.playerWins,
         this.enemyWins,
-        this.config.gameMode === 'training',
+        this.config.gameMode === 'training' || this.config.gameMode === 'boss',
         this.playerController.lockedOn,
         this.renderer.camera,
       );
@@ -365,4 +488,3 @@ export class MatchManager implements CombatWorldAPI {
     this.renderer.render();
   }
 }
-

@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import {
+  createEnergySlashMaterial,
+  createGroundCrackMaterial,
+  createShockwaveRingMaterial,
+} from './CombatShaders';
 
 interface ParticleItem {
   mesh: THREE.Mesh;
@@ -69,6 +74,86 @@ export class VFXManager {
     }
   }
 
+  /** Inward-sucking energy charge particles for heavy windups & Ultimates */
+  public spawnChargeAura(origin: THREE.Vector3, colorHex: number, count = 16, radius = 2.4): void {
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(this.sparkGeo, mat);
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const offset = new THREE.Vector3(
+        Math.sin(phi) * Math.cos(theta) * radius,
+        Math.cos(phi) * radius * 0.7,
+        Math.sin(phi) * Math.sin(theta) * radius,
+      );
+      mesh.position.copy(origin).add(offset);
+      const s = 0.7 + Math.random() * 0.5;
+      mesh.scale.setScalar(s);
+      const life = 0.28 + Math.random() * 0.14;
+      const vel = offset.clone().multiplyScalar(-1 / life);
+
+      this.scene.add(mesh);
+      this.particles.push({
+        mesh,
+        vel,
+        age: 0,
+        life,
+        gravity: 0,
+        baseScale: s,
+      });
+    }
+  }
+
+  /** Bright 4-point Sekiro-style glint signaling a Parryable (Gold) or Unblockable (Crimson) windup */
+  public spawnTelegraphGlint(worldPos: THREE.Vector3, type: 'parryable' | 'unblockable'): void {
+    const colorHex = type === 'unblockable' ? 0xff2a55 : 0xfbbf24;
+    const group = new THREE.Group();
+    group.position.copy(worldPos);
+
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 1,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 1,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    const spikeH = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.08, 0.08), mat);
+    const spikeV = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.7, 0.08), mat);
+    const spikeZ = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 1.7), mat);
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), coreMat);
+    group.add(spikeH, spikeV, spikeZ, core);
+    this.scene.add(group);
+
+    this.effects.push({
+      object: group,
+      age: 0,
+      life: 0.28,
+      onUpdate: (t, dt) => {
+        const s = t < 0.35 ? 0.3 + (t / 0.35) * 1.1 : 1.4 * (1 - (t - 0.35) / 0.65);
+        group.scale.setScalar(Math.max(0.05, s));
+        group.rotation.z += dt * 7;
+        group.rotation.y += dt * 5;
+        mat.opacity = 1 - t;
+        coreMat.opacity = 1 - t;
+      },
+    });
+  }
+
   public spawnShockwave(
     origin: THREE.Vector3,
     colorHex: number,
@@ -76,16 +161,9 @@ export class VFXManager {
     duration = 0.36,
     yOffset = 0.08,
   ): void {
-    const geo = new THREE.RingGeometry(0.68, 1.0, 32);
+    const geo = new THREE.PlaneGeometry(2, 2);
     geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: 0.95,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
+    const mat = createShockwaveRingMaterial(colorHex);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(origin.x, origin.y + yOffset, origin.z);
     mesh.scale.setScalar(0.2);
@@ -99,33 +177,51 @@ export class VFXManager {
         const ease = 1 - Math.pow(1 - t, 3);
         const r = Math.max(0.2, maxRadius * ease);
         mesh.scale.setScalar(r);
-        mat.opacity = (1 - t) * 0.92;
+        mat.uniforms.uOpacity.value = (1 - t) * 0.95;
       },
     });
   }
 
+  /** Glowing procedural fracture decal on the arena floor for Earthshatter & Boss Slams */
+  public spawnGroundCrack(
+    origin: THREE.Vector3,
+    radius: number,
+    colorHex: number,
+    duration = 1.9,
+  ): void {
+    const geo = new THREE.PlaneGeometry(radius * 2, radius * 2);
+    geo.rotateX(-Math.PI / 2);
+    const mat = createGroundCrackMaterial(colorHex);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(origin.x, 0.04, origin.z);
+    mesh.rotation.y = Math.random() * Math.PI * 2;
+    this.scene.add(mesh);
+
+    this.effects.push({
+      object: mesh,
+      age: 0,
+      life: duration,
+      onUpdate: (t) => {
+        mat.uniforms.uProgress.value = t;
+      },
+    });
+  }
+
+  /** GLSL Energy-noise crescent slash arc */
   public spawnSlashArc(
     origin: THREE.Vector3,
     facingYaw: number,
     colorHex: number,
     radius = 2.5,
     tiltZ = 0,
-    duration = 0.18,
+    duration = 0.22,
   ): void {
-    const geo = new THREE.RingGeometry(radius * 0.62, radius, 24, 1, -Math.PI * 0.45, Math.PI * 0.9);
-    geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: 0.95,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
+    const geo = this.createPolarArcGeometry(radius * 0.52, radius, Math.PI * 0.95, 28);
+    const mat = createEnergySlashMaterial(colorHex);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.copy(origin);
     mesh.rotation.order = 'YXZ';
-    mesh.rotation.y = facingYaw + Math.PI * 0.5;
+    mesh.rotation.y = facingYaw;
     mesh.rotation.z = tiltZ;
     this.scene.add(mesh);
 
@@ -134,10 +230,46 @@ export class VFXManager {
       age: 0,
       life: duration,
       onUpdate: (t) => {
-        mesh.scale.setScalar(1 + t * 0.25);
-        mat.opacity = 1 - t;
+        mat.uniforms.uProgress.value = t;
+        mesh.scale.setScalar(1 + t * 0.18);
       },
     });
+  }
+
+  private createPolarArcGeometry(
+    innerR: number,
+    outerR: number,
+    sweepRad: number,
+    segments: number,
+  ): THREE.BufferGeometry {
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+
+    for (let i = 0; i <= segments; i++) {
+      const u = i / segments;
+      // Sweep centered around -Z (character local forward)
+      const angle = -Math.PI * 0.5 - sweepRad * 0.5 + u * sweepRad;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+
+      positions.push(cos * innerR, 0, sin * innerR);
+      uvs.push(u, 0);
+
+      positions.push(cos * outerR, 0, sin * outerR);
+      uvs.push(u, 1);
+
+      if (i < segments) {
+        const base = i * 2;
+        indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    return geo;
   }
 
   public spawnBeam(
@@ -202,7 +334,6 @@ export class VFXManager {
       opacity: 0.55,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-      wireframe: false,
     });
 
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.92, 0.28), mat);
@@ -330,4 +461,3 @@ export class VFXManager {
     });
   }
 }
-
