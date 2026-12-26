@@ -6,6 +6,32 @@ import { VANGUARD_BLUEPRINT } from '@/characters/vanguard';
 import { PHANTOM_BLUEPRINT } from '@/characters/phantom';
 import { BOSS_WARDEN_BLUEPRINT } from '@/characters/bossWarden';
 import { CONG_TOAN_Y_BLUEPRINT, SWORD_INTENT_KEY } from '@/characters/congToanY';
+import {
+  LUU_HOANG_BLUEPRINT,
+  ACCUMULATION_KEY,
+  BLAZE_AURA_TIMER_KEY,
+  IRON_BACK_TIMER_KEY,
+  getIronBackReduction,
+} from '@/characters/luuHoang';
+import {
+  TON_THIEU_GIA_BLUEPRINT,
+  QUIET_BUFF_KEY,
+  FROST_SHOW_TIMER_KEY,
+} from '@/characters/tonThieuGia';
+import {
+  VO_HU_DONG_BLUEPRINT,
+  BLEED_TIMER_KEY,
+} from '@/characters/voHuDong';
+import {
+  NGUYEN_TAN_BLUEPRINT,
+  BLOOD_METER_KEY,
+  FRENZY_ACTIVE_KEY,
+} from '@/characters/nguyenTan';
+import {
+  THUAN_VO_DICH_BLUEPRINT,
+  EVOLUTION_KEY,
+  QIGONG_ENERGY_KEY,
+} from '@/characters/thuanVoDich';
 import { CHARACTER_MAP } from '@/characters/registry';
 import { ProceduralRig } from '@/character/ProceduralRig';
 import { AIController } from '@/controllers/AIController';
@@ -308,7 +334,7 @@ describe('Combat Mechanics', () => {
     expect(after1s).toBeGreaterThan(initial + 18);
   });
 
-  it('Công Toàn Ý <Sống Kiếm> (LMB) crits and stuns target', () => {
+  it('Công Toàn Ý <Sống Kiếm> (Q) crits and stuns target while normal LMB does not stun-lock', () => {
     const cty = new Fighter('p1', CONG_TOAN_Y_BLUEPRINT, null);
     const target = new Fighter('p2', PHANTOM_BLUEPRINT, null);
     const world = makeTestWorld(cty, target);
@@ -316,15 +342,24 @@ describe('Combat Mechanics', () => {
     cty.resetForRound(new THREE.Vector3(0, 0, 1.5), 0);
     target.resetForRound(new THREE.Vector3(0, 0, -0.8), Math.PI);
 
+    // Normal LMB (<Kiếm Trảm>) deals 48 dmg and does NOT stagger/stun
     cty.tryBasicAttack(new THREE.Vector3(0, 0, -1), target.body.position, world);
+    for (let i = 0; i < 30; i++) {
+      cty.fixedUpdate(1 / 60, world);
+      target.fixedUpdate(1 / 60, world);
+    }
+    expect(target.state).not.toBe('STAGGERED');
+    expect(target.hp).toBe(PHANTOM_BLUEPRINT.stats.maxHp - 48);
+
+    // Skill Q (<Sống Kiếm>) always crits (58 * 1.65 = 96) and stuns!
+    cty.tryCastSkill('Q', new THREE.Vector3(0, 0, -1), target.body.position, world);
     for (let i = 0; i < 16; i++) {
       cty.fixedUpdate(1 / 60, world);
       target.fixedUpdate(1 / 60, world);
     }
-
     expect(target.state).toBe('STAGGERED');
-    // 58 * 1.65 crit = 96 damage
-    expect(target.hp).toBe(PHANTOM_BLUEPRINT.stats.maxHp - 96);
+    expect(target.hp).toBe(PHANTOM_BLUEPRINT.stats.maxHp - 48 - 96);
+    expect(cty.cooldowns.Q).toBeGreaterThan(5.0);
   });
 
   it('Công Toàn Ý <Toàn Ý Chém!> (R) scales with swordIntent and pierces Dash i-frames & Aegis Counter', () => {
@@ -418,5 +453,260 @@ describe('Combat Mechanics', () => {
     const slots = forms[defaultFormId].skillSlots;
     expect(slots.find((s) => s.key === 'E')?.skill.name).toBe('Kiếm Khí Hộ Thể');
     expect(slots.find((s) => s.key === 'R')?.skill.name).toBe('Toàn Ý Chém!');
+  });
+
+  it('Lưu Hoàng <Tích Lũy> gains +1/s, +10 basic, +20 special, caps at 100, and upgrades LMB to <Nắm Đấm Toàn Lực>', () => {
+    const lh = new Fighter('p1', LUU_HOANG_BLUEPRINT, null);
+    const target = new Fighter('p2', VANGUARD_BLUEPRINT, null);
+    const world = makeTestWorld(lh, target);
+
+    lh.resetForRound(new THREE.Vector3(0, 0, 1.4), 0);
+    target.resetForRound(new THREE.Vector3(0, 0, -0.4), Math.PI);
+
+    // +1 stack after 1s
+    for (let i = 0; i < 60; i++) lh.fixedUpdate(1 / 60, world);
+    expect(lh.getResource(ACCUMULATION_KEY, 0)).toBe(1);
+
+    // +10 stacks on basic <Nắm Đấm>
+    lh.tryBasicAttack(new THREE.Vector3(0, 0, -1), target.body.position, world);
+    for (let i = 0; i < 30; i++) lh.fixedUpdate(1 / 60, world);
+    expect(lh.getResource(ACCUMULATION_KEY, 0)).toBe(11);
+
+    // +20 stacks on special <Tấm Lưng Vững Trãi> (+1 more passive stack after 0.5s + 0.5s = 1.0s elapsed)
+    lh.tryCastSkill('E', new THREE.Vector3(0, 0, -1), target.body.position, world);
+    for (let i = 0; i < 30; i++) lh.fixedUpdate(1 / 60, world);
+    expect(lh.getResource(ACCUMULATION_KEY, 0)).toBe(32);
+
+    // At 100 stacks, basic attack overrides to <Nắm Đấm Toàn Lực> and consumes all stacks
+    lh.setResource(ACCUMULATION_KEY, 100);
+    const hpBefore = target.hp;
+    lh.tryBasicAttack(new THREE.Vector3(0, 0, -1), target.body.position, world);
+    for (let i = 0; i < 20; i++) {
+      lh.fixedUpdate(1 / 60, world);
+      target.fixedUpdate(1 / 60, world);
+    }
+    expect(lh.getResource(ACCUMULATION_KEY, 0)).toBe(0);
+    expect(hpBefore - target.hp).toBeGreaterThanOrEqual(300);
+  });
+
+  it('Lưu Hoàng <Tấm Lưng Vững Trãi> reduces damage by 20% + 3% per 10 stacks', () => {
+    expect(getIronBackReduction(0)).toBeCloseTo(0.2, 5);
+    expect(getIronBackReduction(50)).toBeCloseTo(0.35, 5);
+    expect(getIronBackReduction(100)).toBeCloseTo(0.5, 5);
+
+    const lh = new Fighter('p1', LUU_HOANG_BLUEPRINT, null);
+    const attacker = new Fighter('p2', VANGUARD_BLUEPRINT, null);
+    const world = makeTestWorld(lh, attacker);
+
+    lh.resetForRound(new THREE.Vector3(0, 0, 2), 0);
+    attacker.resetForRound(new THREE.Vector3(0, 0, -2), Math.PI);
+    lh.setResource(ACCUMULATION_KEY, 100);
+    lh.setResource(IRON_BACK_TIMER_KEY, 4.0);
+
+    const report = lh.receiveHit(sampleHit({ damage: 100 }), attacker, world);
+    expect(report.finalDamage).toBe(50);
+  });
+
+  it('Lưu Hoàng <Khí Thế Bừng Cháy> (R) grants +30 stacks, doubles accumulation & damage, and drains stamina', () => {
+    const lh = new Fighter('p1', LUU_HOANG_BLUEPRINT, null);
+    const target = new Fighter('p2', VANGUARD_BLUEPRINT, null);
+    const world = makeTestWorld(lh, target);
+
+    lh.resetForRound(new THREE.Vector3(0, 0, 2), 0);
+    target.resetForRound(new THREE.Vector3(0, 0, -2), Math.PI);
+    lh.ultGauge = 100;
+
+    lh.tryCastSkill('R', new THREE.Vector3(0, 0, -1), target.body.position, world);
+    for (let i = 0; i < 40; i++) lh.fixedUpdate(1 / 60, world);
+
+    expect(lh.getResource(BLAZE_AURA_TIMER_KEY, 0)).toBeGreaterThan(0);
+    expect(lh.getResource(ACCUMULATION_KEY, 0)).toBeGreaterThanOrEqual(30);
+
+    const startStam = lh.stamina;
+    const startStacks = lh.getResource(ACCUMULATION_KEY, 0);
+    for (let i = 0; i < 60; i++) lh.fixedUpdate(1 / 60, world);
+    // Double accumulation rate (+2/s) and continuous stamina drain!
+    expect(lh.getResource(ACCUMULATION_KEY, 0)).toBe(startStacks + 2);
+    expect(lh.stamina).toBeLessThan(startStam - 15);
+
+    // +100% outgoing damage (100 -> 200)
+    const report = target.receiveHit(sampleHit({ damage: 100 }), lh, world);
+    expect(report.finalDamage).toBe(200);
+  });
+
+  it('Tôn Thiếu Gia <Cuộc Sống Thầm Lặng> buffs damage & <Đóng Băng> (E) freezes target immediately', () => {
+    const ttg = new Fighter('p1', TON_THIEU_GIA_BLUEPRINT, null);
+    const target = new Fighter('p2', VANGUARD_BLUEPRINT, null);
+    const world = makeTestWorld(ttg, target);
+
+    ttg.resetForRound(new THREE.Vector3(0, 0, 5), 0);
+    target.resetForRound(new THREE.Vector3(0, 0, -2), Math.PI);
+
+    // Passive builds damage buff over time
+    for (let i = 0; i < 120; i++) ttg.fixedUpdate(1 / 60, world);
+    expect(ttg.getResource(QUIET_BUFF_KEY, 0)).toBeGreaterThan(0.07);
+
+    // Special E <Đóng Băng> freezes target immediately
+    ttg.tryCastSkill('E', new THREE.Vector3(0, 0, -1), target.body.position, world);
+    for (let i = 0; i < 20; i++) {
+      ttg.fixedUpdate(1 / 60, world);
+      target.fixedUpdate(1 / 60, world);
+    }
+    expect(target.state).toBe('STAGGERED');
+  });
+
+  it('Tôn Thiếu Gia <Màn Trình Diễn Băng Giá> (R) freezes AoE, deals frost DoT, and boosts incoming dmg by +30%', () => {
+    const ttg = new Fighter('p1', TON_THIEU_GIA_BLUEPRINT, null);
+    const target = new Fighter('p2', VANGUARD_BLUEPRINT, null);
+    const world = makeTestWorld(ttg, target);
+
+    ttg.resetForRound(new THREE.Vector3(0, 0, 2), 0);
+    target.resetForRound(new THREE.Vector3(0, 0, -2), Math.PI);
+    ttg.ultGauge = 100;
+
+    ttg.tryCastSkill('R', new THREE.Vector3(0, 0, -1), target.body.position, world);
+    for (let i = 0; i < 24; i++) {
+      ttg.fixedUpdate(1 / 60, world);
+      target.fixedUpdate(1 / 60, world);
+    }
+    expect(ttg.getResource(FROST_SHOW_TIMER_KEY, 0)).toBeGreaterThan(3.0);
+    expect(target.state).toBe('STAGGERED');
+
+    // Continuous frost DoT hits during performance
+    const hpAfterBurst = target.hp;
+    for (let i = 0; i < 45; i++) {
+      ttg.fixedUpdate(1 / 60, world);
+      target.fixedUpdate(1 / 60, world);
+    }
+    expect(target.hp).toBeLessThan(hpAfterBurst);
+  });
+
+  it('Vô Hư Động <Dao Găm> hits twice with guaranteed Crit & applies continuous Bleed DoT', () => {
+    const vhd = new Fighter('p1', VO_HU_DONG_BLUEPRINT, null);
+    const target = new Fighter('p2', VANGUARD_BLUEPRINT, null);
+    const world = makeTestWorld(vhd, target);
+
+    vhd.resetForRound(new THREE.Vector3(0, 0, 1.2), 0);
+    target.resetForRound(new THREE.Vector3(0, 0, -0.5), Math.PI);
+
+    vhd.tryBasicAttack(new THREE.Vector3(0, 0, -1), target.body.position, world);
+    for (let i = 0; i < 20; i++) {
+      vhd.fixedUpdate(1 / 60, world);
+      target.fixedUpdate(1 / 60, world);
+    }
+
+    // 2 hits * (24 * 1.5 crit) = 72 dmg and Bleed timer applied
+    expect(target.hp).toBe(VANGUARD_BLUEPRINT.stats.maxHp - 72);
+    expect(target.getResource(BLEED_TIMER_KEY, 0)).toBeGreaterThan(3.0);
+
+    // Bleed DoT ticks after 0.6s
+    const hpBeforeBleed = target.hp;
+    for (let i = 0; i < 40; i++) {
+      vhd.fixedUpdate(1 / 60, world);
+      target.fixedUpdate(1 / 60, world);
+    }
+    expect(target.hp).toBeLessThan(hpBeforeBleed);
+  });
+
+  it('Vô Hư Động <Phán Đoán Chính Xác> (E) dashes in, crits, and heals self', () => {
+    const vhd = new Fighter('p1', VO_HU_DONG_BLUEPRINT, null);
+    const target = new Fighter('p2', VANGUARD_BLUEPRINT, null);
+    const world = makeTestWorld(vhd, target);
+
+    vhd.resetForRound(new THREE.Vector3(0, 0, 6), 0);
+    target.resetForRound(new THREE.Vector3(0, 0, -2), Math.PI);
+    vhd.hp = 500;
+
+    vhd.tryCastSkill('E', new THREE.Vector3(0, 0, -1), target.body.position, world);
+    for (let i = 0; i < 20; i++) {
+      vhd.fixedUpdate(1 / 60, world);
+      target.fixedUpdate(1 / 60, world);
+    }
+
+    expect(vhd.hp).toBe(610); // +110 HP heal on hit
+    expect(target.hp).toBeLessThan(VANGUARD_BLUEPRINT.stats.maxHp - 90);
+  });
+
+  it('Nguyên Tấn <Chấp Nhận Đánh Đổi> (E) sacrifices 10% HP when no target is in range, empowering blood meter', () => {
+    const nt = new Fighter('p1', NGUYEN_TAN_BLUEPRINT, null);
+    const farTarget = new Fighter('p2', VANGUARD_BLUEPRINT, null);
+    const world = makeTestWorld(nt, farTarget);
+
+    nt.resetForRound(new THREE.Vector3(0, 0, 10), 0);
+    farTarget.resetForRound(new THREE.Vector3(0, 0, -10), Math.PI); // 20m away (> 10.5m)
+
+    nt.tryCastSkill('E', new THREE.Vector3(0, 0, -1), farTarget.body.position, world);
+    for (let i = 0; i < 15; i++) nt.fixedUpdate(1 / 60, world);
+
+    expect(nt.hp).toBe(NGUYEN_TAN_BLUEPRINT.stats.maxHp - Math.round(NGUYEN_TAN_BLUEPRINT.stats.maxHp * 0.1));
+    expect(nt.getResource(BLOOD_METER_KEY, 0)).toBe(40);
+  });
+
+  it('Nguyên Tấn <Cuồng Huyết> (R) activates frenzy, drains blood meter, boosts damage, and builds mitigation', () => {
+    const nt = new Fighter('p1', NGUYEN_TAN_BLUEPRINT, null);
+    const target = new Fighter('p2', VANGUARD_BLUEPRINT, null);
+    const world = makeTestWorld(nt, target);
+
+    nt.resetForRound(new THREE.Vector3(0, 0, 2), 0);
+    target.resetForRound(new THREE.Vector3(0, 0, -1), Math.PI);
+    nt.setResource(BLOOD_METER_KEY, 80);
+
+    expect(nt.tryCastSkill('R', new THREE.Vector3(0, 0, -1), target.body.position, world)).toBe(true);
+    for (let i = 0; i < 15; i++) nt.fixedUpdate(1 / 60, world);
+    expect(nt.getResource(FRENZY_ACTIVE_KEY, 0)).toBe(1);
+
+    // Outgoing damage boosted +45% (100 -> 145)
+    const report = target.receiveHit(sampleHit({ damage: 100 }), nt, world);
+    expect(report.finalDamage).toBe(145);
+
+    // Drains blood meter continuously over 1s
+    const bloodBefore = nt.getResource(BLOOD_METER_KEY, 0);
+    for (let i = 0; i < 60; i++) nt.fixedUpdate(1 / 60, world);
+    expect(nt.getResource(BLOOD_METER_KEY, 0)).toBeLessThan(bloodBefore - 10);
+  });
+
+  it('Thuần Vô Địch <Vượt Qua Nghịch Cảnh> evolves over time and when taking hits', () => {
+    const tvd = new Fighter('p1', THUAN_VO_DICH_BLUEPRINT, null);
+    const enemy = new Fighter('p2', VANGUARD_BLUEPRINT, null);
+    const world = makeTestWorld(tvd, enemy);
+
+    tvd.resetForRound(new THREE.Vector3(0, 0, 2), 0);
+    enemy.resetForRound(new THREE.Vector3(0, 0, -2), Math.PI);
+
+    for (let i = 0; i < 60; i++) tvd.fixedUpdate(1 / 60, world);
+    const afterTime = tvd.getResource(EVOLUTION_KEY, 0);
+    expect(afterTime).toBeGreaterThan(1.5);
+
+    tvd.receiveHit(sampleHit({ damage: 150 }), enemy, world);
+    expect(tvd.getResource(EVOLUTION_KEY, 0)).toBeGreaterThan(afterTime + 15);
+  });
+
+  it('Thuần Vô Địch <Luôn Đi Trước Ngươi> (E) counters based on enemy hit & <Hiên Ngang> (R) activates 3x basic + heal', () => {
+    const tvd = new Fighter('p1', THUAN_VO_DICH_BLUEPRINT, null);
+    const enemy = new Fighter('p2', VANGUARD_BLUEPRINT, null);
+    const world = makeTestWorld(tvd, enemy);
+
+    tvd.resetForRound(new THREE.Vector3(0, 0, 1.5), 0);
+    enemy.resetForRound(new THREE.Vector3(0, 0, -1.5), Math.PI);
+
+    tvd.tryCastSkill('E', new THREE.Vector3(0, 0, -1), enemy.body.position, world);
+    tvd.fixedUpdate(0.08, world);
+    const enemyHpBefore = enemy.hp;
+    const counterRes = tvd.receiveHit(sampleHit({ damage: 100 }), enemy, world);
+    expect(counterRes.outcome).toBe('COUNTERED');
+    expect(enemy.hp).toBeLessThan(enemyHpBefore - 140); // 75 + 85% of 100 = ~160
+
+    // Ultimate activates <Khí Công>: heals self & upgrades LMB to 3-hit <Tiên Thủ · Tam Liên>
+    tvd.hp = 600;
+    tvd.ultGauge = 100;
+    tvd.state = 'IDLE';
+    tvd.tryCastSkill('R', new THREE.Vector3(0, 0, -1), enemy.body.position, world);
+    for (let i = 0; i < 60; i++) tvd.fixedUpdate(1 / 60, world);
+
+    expect(tvd.getResource(QIGONG_ENERGY_KEY, 0)).toBeGreaterThan(0);
+    expect(tvd.hp).toBeGreaterThan(615);
+    const override = tvd.activeForm.passive?.getBasicAttackOverride?.(tvd, new THREE.Vector3(0, 0, -1), enemy.body.position);
+    expect(override?.id).toBe('tvd_tien_thu_triple');
+    expect(override?.events.length).toBe(3);
   });
 });

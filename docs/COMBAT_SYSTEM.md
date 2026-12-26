@@ -69,3 +69,4 @@ Mọi đòn đánh đi qua đúng 6 bước theo thứ tự ưu tiên tuyệt đ
   - **Normal**: `damageScale = 0.70`, nhịp ra quyết định `0.72s`, sai số ngắm `±8°`, ít chặn đòn.
   - **Hard**: `damageScale = 0.95`, nhịp `0.30s`, sai số ngắm `±4.2°`.
   - **Nightmare**: `damageScale = 1.08`, nhịp `0.14s`, sai số ngắm `±1.8°`, theo dõi thói quen spam `LMB` để canh **Perfect Parry / Aegis Counter**.
+

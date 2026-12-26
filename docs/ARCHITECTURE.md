@@ -77,3 +77,4 @@ Khi port sang Roblox trong giai đoạn sau:
   - `Renderer / ProceduralRig / VFXManager` → Roblox Rig + `Animator` + `ParticleEmitter` / `Beam` / `SurfaceGui` (cho Bảng Thẻ Bài Đấu trường).
   - `SpatialSolver` → `Workspace:GetPartBoundsInBox` / `GetPartBoundsInRadius` / `Raycast`.
   - Bổ sung tầng `RemoteEvent` để xác thực hit & cooldown trên Server (Server-Authoritative).
+

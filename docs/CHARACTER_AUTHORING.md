@@ -80,3 +80,4 @@ Nếu 1 Thẻ Bài có thể biến hình ngay trong trận đấu:
 3. Trong 1 `SkillTimelineEvent` (VD phím `C` hoặc `R`), gọi `caster.switchForm('awakened', world)`:
    - `Fighter` tự cập nhật chỉ số, `skillSlots`, `passive`, đổi màu & phụ kiện trên `AutomatonRig`.
    - `CombatHUD` tự phát hiện `player.activeFormId` thay đổi và vẽ lại thanh kỹ năng + Form Badge ngay khung hình kế tiếp.
+

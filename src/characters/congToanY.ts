@@ -59,13 +59,62 @@ const kiemTrongTamPassive: PassiveModule = {
   },
 };
 
-/** Đánh thường <Sống Kiếm>: 1 nhát chém dứt khoát gây Chí Mạng và Choáng */
-const songKiemBasic: SkillDefinition = {
+/** Đánh thường <Kiếm Trảm>: nhát chém đơn cơ bản gọn dứt khoát (không còn stun-lock) */
+const kiemTramBasic: SkillDefinition = {
+  id: 'cty_kiem_tram',
+  name: 'Kiếm Trảm',
+  slot: 'basic',
+  description: 'Đòn chém kiếm đơn cơ bản gọn gàng, không gây choáng.',
+  cooldown: 0,
+  totalDuration: 0.42,
+  windupEnd: 0.12,
+  activeEnd: 0.24,
+  enableTrail: 'R',
+  rootMotion: (t, dt, caster) =>
+    t < 0.18 ? caster.forwardVector.multiplyScalar(4.8 * dt) : new THREE.Vector3(),
+  poseTrack: [
+    { time: 0, pose: { torso: { y: -0.65 }, shoulderR: { x: 0.45, y: -0.95, z: -0.65 }, elbowR: { x: 0.25 } } },
+    { time: 0.12, pose: { torso: { y: -0.78 }, shoulderR: { x: 0.5, y: -1.05, z: -0.75 } } },
+    { time: 0.23, pose: { torso: { y: 0.78 }, shoulderR: { x: 0.9, y: 0.92, z: -0.35 } } },
+    { time: 0.42, pose: { torso: { y: 0 }, shoulderR: { x: 0.35, y: -0.2, z: -0.25 } } },
+  ],
+  events: [
+    {
+      time: 0.13,
+      execute: ({ caster, world }) => {
+        world.audio?.playSwing(1.15);
+        world.vfx?.spawnSlashArc(caster.centerWorldPos, caster.facingYaw, GOLD_BLADE, 2.85, 0.08);
+        world.applyShapeHit(
+          caster,
+          {
+            kind: 'sector',
+            origin: caster.centerWorldPos,
+            forward: caster.forwardVector,
+            radius: 2.95,
+            angleRad: Math.PI * 0.68,
+            halfHeight: 1.35,
+          },
+          {
+            damage: 48,
+            poiseDamage: 18,
+            knockback: caster.forwardVector.multiplyScalar(2.6),
+            hitstun: 0.22,
+            ultGainOnHit: 0,
+            colorHex: GOLD_BLADE,
+          },
+        );
+      },
+    },
+  ],
+};
+
+/** Chiêu Q <Sống Kiếm>: 1 nhát chém dứt khoát gây Chí Mạng và Choáng (có hồi chiêu) */
+const songKiemSkillQ: SkillDefinition = {
   id: 'cty_song_kiem',
   name: 'Sống Kiếm',
-  slot: 'basic',
-  description: 'Chém một nhát dứt khoát bằng sống kiếm, luôn gây Sát thương Chí Mạng và làm Choáng 0.65s.',
-  cooldown: 0,
+  slot: 'Q',
+  description: 'Chém một nhát dứt khoát bằng sống kiếm, luôn gây Sát thương Chí Mạng (x1.65) và làm Choáng 0.65s.',
+  cooldown: 6.0,
   totalDuration: 0.62,
   windupEnd: 0.16,
   activeEnd: 0.3,
@@ -291,13 +340,18 @@ const congToanYAIBrain: CharacterAIBrain = (dt, ai, target, world, difficulty) =
     if (ai.tryCastSkill('R', aimDir, aimPoint, world)) return;
   }
 
-  // Close-range <Chuôi Kiếm> stun + knockback
+  // Close-range <Chuôi Kiếm> (E) stun + knockback
   if (dist <= 2.9 && ai.cooldowns.E <= 0) {
     if (ai.tryCastSkill('E', aimDir, aimPoint, world)) return;
   }
 
-  // Focused <Sống Kiếm> crit basic slash
-  if (dist <= 3.3 && Math.random() < (difficulty === 'normal' ? 0.04 : 0.09)) {
+  // <Sống Kiếm> (Q) crit + stun on cooldown
+  if (dist <= 3.3 && ai.cooldowns.Q <= 0 && Math.random() < (difficulty === 'normal' ? 0.04 : 0.09)) {
+    if (ai.tryCastSkill('Q', aimDir, aimPoint, world)) return;
+  }
+
+  // Normal <Kiếm Trảm> (LMB)
+  if (dist <= 3.2 && Math.random() < (difficulty === 'normal' ? 0.03 : 0.08)) {
     ai.tryBasicAttack(aimDir, aimPoint, world);
   }
 };
@@ -337,10 +391,15 @@ export const CONG_TOAN_Y_BLUEPRINT: CharacterBlueprint = {
     radius: 0.54,
     height: 1.86,
   },
-  basicCombo: [songKiemBasic],
+  basicCombo: [kiemTramBasic],
   passive: kiemTrongTamPassive,
   aiBrain: congToanYAIBrain,
   skillSlots: [
+    {
+      key: 'Q',
+      label: 'ĐẶC BIỆT',
+      skill: songKiemSkillQ,
+    },
     {
       key: 'E',
       label: 'ĐẶC BIỆT',

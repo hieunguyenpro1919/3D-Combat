@@ -20,7 +20,8 @@
 - Hiển thị thanh tụ lực riêng trên HUD kèm sát thương chuẩn ước tính.
 
 ## 4. Bộ Kỹ Năng
-- **Đánh thường (`LMB`) — `<Sống Kiếm>`:** Chém 1 phát dứt khoát, luôn gây **Sát Thương Chí Mạng (x1.65)** và **làm Choáng `0.65s`**.
+- **Đánh thường (`LMB`) — `<Kiếm Trảm>`:** Nhát chém kiếm đơn cơ bản gọn gàng (không gây choáng).
+- **Kỹ năng (`Q`) — `<Sống Kiếm>` *(CD: 6.0s)*:** Chém 1 phát dứt khoát bằng sống kiếm, luôn gây **Sát Thương Chí Mạng (x1.65)** và **làm Choáng `0.65s`**.
 - **Đánh đặc biệt (`E`) — `<Chuôi Kiếm>` *(CD: 5.5s)*:** Dùng chuôi kiếm thúc cận chiến, **đẩy lùi mạnh** và **gây Choáng `1.05s`** phá áp sát.
 - **Đòn Tối Thượng (`R`) — `<Toàn Ý Chém!>` *(Yêu cầu ≥ 25% Kiếm Ý, không cần thanh Ult 100%)*:**
   - Bung toàn bộ lực `<Kiếm Trong Tâm>` đã tích (**tích càng lâu dame càng to**, tối đa lên tới `~565` ở `300%`).

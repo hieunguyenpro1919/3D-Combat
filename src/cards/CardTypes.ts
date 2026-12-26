@@ -1,6 +1,6 @@
 import type { ArchetypeId } from '@/character/ProceduralRig';
 
-export type EquipmentStyle = 'vanguard' | 'arcanist' | 'phantom' | 'boss_warden' | 'single_sword';
+export type EquipmentStyle = 'vanguard' | 'arcanist' | 'phantom' | 'boss_warden' | 'single_sword' | 'gauntlets';
 
 export interface SoulCardMeta {
   id: ArchetypeId;

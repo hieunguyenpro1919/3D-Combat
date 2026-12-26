@@ -384,6 +384,20 @@ export class CardTextureManager {
       ctx.beginPath();
       ctx.arc(cx, cy - 30, 56, 0, Math.PI * 2);
       ctx.stroke();
+    } else if (meta.equipmentStyle === 'gauntlets') {
+      // Radiant Power Fist Emblem
+      ctx.beginPath();
+      ctx.roundRect(cx - 58, cy - 75, 116, 125, 22);
+      ctx.fill();
+      ctx.stroke();
+      // Knuckle energy ridges
+      for (const ox of [-36, -12, 12, 36]) {
+        ctx.fillStyle = meta.accentCss;
+        ctx.fillRect(cx + ox - 6, cy - 88, 12, 22);
+      }
+      ctx.beginPath();
+      ctx.arc(cx, cy - 10, 96, 0, Math.PI * 2);
+      ctx.stroke();
     } else {
       // Obsidian Warden Crown + Halberd
       ctx.beginPath();

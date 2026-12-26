@@ -93,7 +93,12 @@ export class ProceduralRig {
     this.accentHex = style.accentColor;
     const initialEquip: EquipmentStyle =
       style.equipmentStyle ??
-      (style.id === 'vanguard' || style.id === 'arcanist' || style.id === 'phantom' || style.id === 'boss_warden' || style.id === 'single_sword'
+      (style.id === 'vanguard' ||
+      style.id === 'arcanist' ||
+      style.id === 'phantom' ||
+      style.id === 'boss_warden' ||
+      style.id === 'single_sword' ||
+      style.id === 'gauntlets'
         ? style.id
         : 'single_sword');
     this.currentEquipment = initialEquip;
@@ -421,6 +426,23 @@ export class ProceduralRig {
 
       this.weaponBaseR.position.set(0, 0, -0.18);
       this.weaponTipR.position.set(0, 0, -1.78);
+    } else if (style === 'gauntlets') {
+      // Heavy Mecha Power Gauntlets (Brawler / Martial Artist) + blazing aura mantle
+      const pauldron = createBeveledChestGeo(0.28, 0.2, 0.19, 0.26);
+      this.addShadowMesh(this.socketShoulderL, pauldron, armor, [-0.06, -0.04, 0]).rotation.z = 0.22;
+      this.addShadowMesh(this.socketShoulderR, pauldron.clone(), armor, [0.06, -0.04, 0]).rotation.z = -0.22;
+      this.buildClothChain(this.socketBack, 0.44, accentColor, 0.58, 4);
+
+      for (const [sock, base, tip] of [
+        [this.socketWeaponR, this.weaponBaseR, this.weaponTipR],
+        [this.socketWeaponL, this.weaponBaseL, this.weaponTipL],
+      ] as const) {
+        this.addShadowMesh(sock, new THREE.BoxGeometry(0.24, 0.24, 0.34), armor, [0, 0, -0.04]);
+        this.addShadowMesh(sock, new THREE.BoxGeometry(0.26, 0.12, 0.12), glow, [0, 0.04, -0.2]);
+        this.addShadowMesh(sock, new THREE.BoxGeometry(0.2, 0.06, 0.08), core, [0, 0.04, -0.25]);
+        base.position.set(0, 0, 0.05);
+        tip.position.set(0, 0, -0.32);
+      }
     } else {
       // Boss Warden loadout
       const pauldronGeo = createBeveledChestGeo(0.42, 0.28, 0.28, 0.34);
