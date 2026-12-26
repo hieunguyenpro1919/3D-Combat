@@ -63,24 +63,12 @@ export class LobbyUI {
   private render(): void {
     if (!this.container) return;
     const selected = getCharacterBlueprint(this.config.playerArchetype);
-
-    const cardDeckHtml = CHARACTER_LIST.map((c) => {
-      const isSel = c.id === this.config.playerArchetype;
-      const imgUrl = this.cardTextures.getCardDataUrl(c.card);
-      return `
-        <button class="soul-card-btn ${isSel ? 'selected' : ''}" data-player="${c.id}"
-          style="--accent: ${c.accentCss}; --accent-glow: ${c.accentCss}66;" title="${c.card.name} — ${c.card.epithet}">
-          <img src="${imgUrl}" alt="${c.card.name}" />
-        </button>
-      `;
-    }).join('');
-
     const resolved = resolveBlueprintForms(selected);
     const defaultForm = resolved.forms[resolved.defaultFormId];
 
     const passiveHtml = defaultForm.passive
       ? `
-        <div class="skill-preview-item" style="border-color:${selected.accentCss}55; background:rgba(30,24,14,0.65);">
+        <div class="skill-preview-item" style="border-color:${selected.accentCss}55; background:rgba(30,24,14,0.68);">
           <div class="skill-key-badge" style="background:rgba(251,191,36,0.18);border-color:#fbbf24;color:#fde047;">NỘI</div>
           <div class="skill-preview-text">
             <strong>${defaultForm.passive.name}</strong>
@@ -95,7 +83,7 @@ export class LobbyUI {
         <div class="skill-preview-item">
           <div class="skill-key-badge">LMB</div>
           <div class="skill-preview-text">
-            <strong>${defaultForm.basicCombo[0].name}</strong> <span style="color:#64748b;font-size:0.74rem;">(${defaultForm.basicCombo.length} hit)</span>
+            <strong>${defaultForm.basicCombo[0].name}</strong> <span style="color:#64748b;font-size:0.68rem;">(${defaultForm.basicCombo.length} hit)</span>
             <p>${defaultForm.basicCombo[0].description}</p>
           </div>
         </div>
@@ -117,7 +105,7 @@ export class LobbyUI {
             <div class="skill-preview-item">
               <div class="skill-key-badge">${entry.key}</div>
               <div class="skill-preview-text">
-                <strong>${sk.name}</strong> <span style="color:#64748b;font-size:0.74rem;">(${cdLabel})</span>
+                <strong>${sk.name}</strong> <span style="color:#64748b;font-size:0.68rem;">(${cdLabel})</span>
                 <p>${sk.description}</p>
               </div>
             </div>
@@ -125,73 +113,107 @@ export class LobbyUI {
         })
         .join('');
 
-    const enemyPills = CHARACTER_LIST.map(
-      (c) =>
-        `<button class="pill-btn ${this.config.enemyArchetype === c.id ? 'active' : ''}" data-enemy="${c.id}">${c.name}</button>`,
-    ).join('');
+    const dockCardsHtml = CHARACTER_LIST.map((c) => {
+      const isSel = c.id === this.config.playerArchetype;
+      const imgUrl = this.cardTextures.getCardDataUrl(c.card);
+      return `
+        <button class="dock-card-btn ${isSel ? 'selected' : ''}" data-player="${c.id}"
+          style="--accent: ${c.accentCss}; --accent-glow: ${c.accentCss}77;" title="${c.card.name} — ${c.card.epithet}">
+          <img src="${imgUrl}" alt="${c.card.name}" />
+          <span class="dock-card-label" style="${isSel ? `color:${c.accentCss};` : ''}">${c.card.name}</span>
+        </button>
+      `;
+    }).join('');
+
+    const enemyPills = CHARACTER_LIST.map((c) => {
+      const active = this.config.enemyArchetype === c.id;
+      return `
+        <button class="enemy-pill-btn ${active ? 'active' : ''}" data-enemy="${c.id}" style="--e-accent:${c.accentCss};" title="${c.name}">
+          <span class="enemy-dot"></span>
+          <span>${c.name}</span>
+        </button>
+      `;
+    }).join('');
 
     const isBoss = this.config.gameMode === 'boss';
     const hasCustom = this.cardTextures.hasCustomImage(selected.id);
 
     this.container.innerHTML = `
-      <div class="lobby-header">
-        <div class="lobby-title">AETHER ARENA</div>
-        <div class="lobby-subtitle">AUTOMATON × SOUL CARDS · VÒNG KHẮC CHẾ: VANGUARD &gt; PHANTOM &gt; ARCANIST &gt; VANGUARD</div>
+      <!-- Top Bar -->
+      <div class="lobby-topbar">
+        <div class="lobby-brand">
+          <div class="lobby-title">AETHER ARENA</div>
+          <div class="lobby-subtitle">AUTOMATON × SOUL CARDS · ${CHARACTER_LIST.length} THẺ BÀI</div>
+        </div>
+
+        <div class="mode-tabs">
+          <button class="mode-tab-btn ${this.config.gameMode === 'duel' ? 'active' : ''}" data-mode="duel">⚔ Duel (Bo3)</button>
+          <button class="mode-tab-btn boss ${isBoss ? 'active' : ''}" data-mode="boss">👑 Boss Raid (2 Phase)</button>
+          <button class="mode-tab-btn ${this.config.gameMode === 'training' ? 'active' : ''}" data-mode="training">🎯 Phòng Tập</button>
+        </div>
+
+        <div style="min-width:170px; text-align:right; color:#94a3b8; font-size:0.72rem; line-height:1.4;">
+          <strong style="color:#e2e8f0;">${selected.card.roleTag}</strong> · ${selected.card.name}<br/>
+          <span>Mẹo: <code>public/cards/${selected.id}.png</code></span>
+        </div>
       </div>
 
-      <div class="lobby-grid" style="grid-template-columns: 430px 1fr 410px; max-width: 1460px;">
+      <!-- Main 3-column Stage (Center stays 100% open & sharp!) -->
+      <div class="lobby-stage">
+        <!-- Left Panel: Selected Card Info & Full Skill List -->
         <div class="panel-card">
-          <div class="panel-heading">1. Chọn Thẻ Bài Lắp Vào Người Máy</div>
-          <div class="soul-card-grid">${cardDeckHtml}</div>
+          <div class="selected-hero-header">
+            <div>
+              <span class="hero-role-pill" style="background:${selected.accentCss};">${selected.card.roleTag}</span>
+              <div class="hero-name-lg">${selected.card.name}</div>
+              <div class="hero-epithet">${selected.card.epithet}</div>
+            </div>
+          </div>
+
+          <div class="hero-stats-strip">
+            <div class="stat-chip"><span>HP</span><strong>${defaultForm.stats.maxHp}</strong></div>
+            <div class="stat-chip"><span>POISE</span><strong>${defaultForm.stats.maxPoise}</strong></div>
+            <div class="stat-chip"><span>SPEED</span><strong>${defaultForm.stats.moveSpeed}</strong></div>
+          </div>
 
           <div class="card-upload-bar">
             <label class="card-upload-btn">
-              Tải ảnh nhân vật lên thẻ ${selected.name} (.png/.jpg)
+              Tải ảnh thẻ (.png/.jpg)
               <input type="file" id="card-file-input" accept="image/*" style="display:none;" />
             </label>
             ${hasCustom ? `<button class="card-reset-btn" id="btn-reset-card">Mặc định</button>` : ''}
           </div>
 
-          <div class="panel-heading" style="margin-top: 2px;">Bộ Kỹ Năng Thẻ — ${selected.card.name} (${selected.card.roleTag})</div>
+          <div class="panel-heading" style="margin-bottom:7px;">Nội Tại & Bộ Kỹ Năng</div>
           <div class="skill-preview-list">${skillsHtml}</div>
         </div>
 
-        <div style="pointer-events:none; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; min-height: 440px;">
-          <div style="background:rgba(10,14,28,0.72); border:1px solid ${selected.accentCss}66; border-radius:999px; padding:7px 20px; font-size:0.78rem; letter-spacing:0.11em; color:${selected.accentCss}; font-weight:800;">
-            AUTOMATON CORE EQUIPPED · ${selected.card.name.toUpperCase()}
-          </div>
-          <div style="color:#94a3b8; font-size:0.74rem; margin-top:6px;">
-            Mẹo: Lưu ảnh vĩnh viễn tại <code>public/cards/${selected.id}.png</code>
+        <!-- Center: Crystal-clear 3D Automaton + Hologram Card Showcase -->
+        <div class="lobby-center-spacer">
+          <div class="showcase-badge" style="color:${selected.accentCss}; border-color:${selected.accentCss}66;">
+            ${selected.card.name.toUpperCase()} · "${selected.card.loreQuote}"
           </div>
         </div>
 
+        <!-- Right Panel: Match Setup -->
         <div class="panel-card">
-          <div class="panel-heading">2. Thiết Lập Trận Đấu</div>
-
-          <div class="setup-group">
-            <span class="setup-label">Chế độ chơi</span>
-            <div class="option-pills">
-              <button class="pill-btn ${this.config.gameMode === 'duel' ? 'active' : ''}" data-mode="duel">Duel (Bo3)</button>
-              <button class="pill-btn ${isBoss ? 'active' : ''}" data-mode="boss" style="${isBoss ? 'border-color:#f97316;background:rgba(249,115,22,0.22);' : ''}">Boss Raid (2 Phase)</button>
-              <button class="pill-btn ${this.config.gameMode === 'training' ? 'active' : ''}" data-mode="training">Phòng Tập</button>
-            </div>
-          </div>
+          <div class="panel-heading">Thiết Lập Trận Đấu</div>
 
           ${
             isBoss
               ? `
-            <div class="setup-group" style="background:rgba(124,45,18,0.25); border:1px solid rgba(251,146,60,0.4); border-radius:10px; padding:12px;">
-              <div style="color:#fb923c; font-weight:800; font-size:0.86rem; letter-spacing:0.08em;">BOSS CARD: OBSIDIAN WARDEN (1850 HP)</div>
-              <p style="color:#cbd5e1; font-size:0.78rem; margin-top:6px; line-height:1.45;">
+            <div class="setup-group" style="background:rgba(124,45,18,0.28); border:1px solid rgba(251,146,60,0.45); border-radius:10px; padding:12px;">
+              <div style="color:#fb923c; font-weight:800; font-size:0.84rem; letter-spacing:0.06em;">BOSS: OBSIDIAN WARDEN (1850 HP)</div>
+              <p style="color:#cbd5e1; font-size:0.75rem; margin-top:6px; line-height:1.5;">
                 • <strong>Seismic Ring</strong>: Bấm <kbd>Space</kbd> nhảy qua sóng địa chấn.<br/>
-                • <strong>Phase 2 (≤ 50% HP)</strong>: Mở khóa <strong>Oblivion Sweep</strong> — nấp sau cột đá để chặn tia Laser quét 300°!
+                • <strong>Phase 2 (≤ 50% HP)</strong>: Nấp sau cột đá để chặn tia Laser <strong>Oblivion Sweep</strong>!
               </p>
             </div>
           `
               : `
             <div class="setup-group">
-              <span class="setup-label">Thẻ Bài Đối Thủ AI</span>
-              <div class="option-pills">${enemyPills}</div>
+              <span class="setup-label">Thẻ Đối Thủ AI</span>
+              <div class="enemy-grid">${enemyPills}</div>
             </div>
           `
           }
@@ -200,7 +222,7 @@ export class LobbyUI {
             this.config.gameMode === 'duel'
               ? `
             <div class="setup-group">
-              <span class="setup-label">Độ khó AI</span>
+              <span class="setup-label">Độ Khó AI</span>
               <div class="option-pills">
                 <button class="pill-btn ${this.config.difficulty === 'normal' ? 'active' : ''}" data-diff="normal">Normal</button>
                 <button class="pill-btn ${this.config.difficulty === 'hard' ? 'active' : ''}" data-diff="hard">Hard</button>
@@ -213,17 +235,16 @@ export class LobbyUI {
 
           <div class="controls-guide">
             <kbd>WASD</kbd> Di chuyển · <kbd>Space</kbd> Nhảy · <kbd>Shift</kbd> Lướt (i-frames)<br/>
-            <kbd>LMB</kbd> Combo · <kbd>RMB</kbd> Đỡ / <strong>Perfect Parry</strong> · <kbd>Tab</kbd> Lock-on<br/>
-            <kbd>Q</kbd> <kbd>E</kbd> <kbd>F</kbd> Kỹ năng · <kbd>R</kbd> Chiêu cuối · <kbd>[</kbd><kbd>]</kbd> Nhạy chuột · <kbd>M</kbd> BGM
+            <kbd>LMB</kbd> Đánh thường · <kbd>RMB</kbd> Đỡ / <strong>Parry</strong> · <kbd>Tab</kbd> Lock-on<br/>
+            <kbd>Q/E/F/R</kbd> Kỹ năng · <kbd>[ ]</kbd> Nhạy chuột · <kbd>M</kbd> BGM
           </div>
 
           <button class="start-btn" id="btn-start-match">${isBoss ? 'KHIÊU CHIẾN BOSS' : 'LẮP THẺ & VÀO TRẬN'}</button>
         </div>
       </div>
 
-      <div style="text-align:center;color:#64748b;font-size:0.78rem;">
-        1 Unified Automaton Chassis · 7 Equipment Sockets · 3D Arena Card Holograms · GLSL Shaders
-      </div>
+      <!-- Bottom Horizontal Soul Card Dock -->
+      <div class="lobby-card-dock">${dockCardsHtml}</div>
     `;
 
     this.container.querySelectorAll<HTMLElement>('[data-player]').forEach((el) => {
