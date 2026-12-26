@@ -3,7 +3,7 @@ import { GameLoop } from '@/core/GameLoop';
 import { Renderer } from '@/core/Renderer';
 import { InputManager } from '@/core/InputManager';
 import { ThirdPersonCamera } from '@/core/ThirdPersonCamera';
-import { Arena } from '@/world/Arena';
+import { Arena, type ArenaMapId } from '@/world/Arena';
 import { ArenaCardDisplay } from '@/world/ArenaCardDisplay';
 import { CardTextureManager } from '@/cards/CardTextureManager';
 import { VFXManager } from '@/vfx/VFXManager';
@@ -49,10 +49,17 @@ export class MatchManager implements CombatWorldAPI {
   private readonly lobbyUI: LobbyUI;
   private readonly hud: CombatHUD;
 
-  // 3D Live Lobby Showcase
+  // 3D Live Lobby Showcase (interactive drag-to-orbit + scroll-to-zoom)
   private showcaseRig: ProceduralRig | null = null;
   private showcaseAnimator: PoseAnimator | null = null;
-  private showcaseYaw = 0.25;
+  private showcaseKeyLight: THREE.PointLight | null = null;
+  private showcaseYaw = Math.PI;
+  private showcaseZoomDist = 4.95;
+  private showcasePitch = 0.16;
+  private showcaseDragging = false;
+  private showcaseAutoSpin = true;
+  private showcaseLastX = 0;
+  private showcaseLastY = 0;
 
   private phase: MatchPhase = 'LOBBY';
   private config: MatchConfig | null = null;
@@ -69,11 +76,13 @@ export class MatchManager implements CombatWorldAPI {
     this.renderer = new Renderer(canvas);
     this.input = new InputManager(canvas);
     this.tpCam = new ThirdPersonCamera(this.renderer.camera);
-    this.arena = new Arena();
+    this.arena = new Arena('school');
     this.renderer.scene.add(this.arena.group);
+    this.renderer.setEnvironmentLighting(this.arena.getLightingConfig());
 
     this.cardTextures = new CardTextureManager();
     this.arenaCards = new ArenaCardDisplay();
+    this.arenaCards.setArenaRadius(this.arena.radius);
     this.renderer.scene.add(this.arenaCards.group);
 
     this.vfx = new VFXManager(this.renderer.scene);
@@ -92,6 +101,7 @@ export class MatchManager implements CombatWorldAPI {
       this.cardTextures,
       (cfg) => this.startMatch(cfg),
       (arch) => this.setLobbyShowcase(arch),
+      (mapId) => this.switchArenaMap(mapId),
     );
 
     this.input.onPointerLockChange((locked) => {
@@ -114,6 +124,10 @@ export class MatchManager implements CombatWorldAPI {
     });
 
     window.addEventListener('keydown', this.handleGlobalHotkeys);
+    window.addEventListener('pointerdown', this.handleShowcasePointerDown);
+    window.addEventListener('pointermove', this.handleShowcasePointerMove);
+    window.addEventListener('pointerup', this.handleShowcasePointerUp);
+    window.addEventListener('wheel', this.handleShowcaseWheel, { passive: true });
 
     this.loop = new GameLoop(
       (dt) => this.fixedUpdate(dt),
@@ -128,7 +142,13 @@ export class MatchManager implements CombatWorldAPI {
   }
 
   public get arenaRadius(): number {
-    return Arena.RADIUS;
+    return this.arena.radius;
+  }
+
+  private switchArenaMap(mapId: ArenaMapId): void {
+    const lighting = this.arena.loadMap(mapId);
+    this.renderer.setEnvironmentLighting(lighting);
+    this.arenaCards.setArenaRadius(this.arena.radius);
   }
 
   public getOpponentOf(fighter: Fighter): Fighter | null {
@@ -219,6 +239,12 @@ export class MatchManager implements CombatWorldAPI {
     } else {
       this.showcaseRig.equipLoadout(bp.card.equipmentStyle, bp.card.accentHex);
     }
+    if (!this.showcaseKeyLight) {
+      this.showcaseKeyLight = new THREE.PointLight(0xffffff, 18, 12, 1.4);
+      this.showcaseKeyLight.position.set(1.8, 2.8, 3.2);
+      this.renderer.scene.add(this.showcaseKeyLight);
+    }
+    this.showcaseKeyLight.color.setHex(0xe2e8f0);
     this.showcaseAnimator = new PoseAnimator(this.showcaseRig, arch);
     this.arena.setThemeColor(bp.card.accentHex);
 
@@ -235,6 +261,10 @@ export class MatchManager implements CombatWorldAPI {
       this.showcaseRig = null;
       this.showcaseAnimator = null;
     }
+    if (this.showcaseKeyLight) {
+      this.renderer.scene.remove(this.showcaseKeyLight);
+      this.showcaseKeyLight = null;
+    }
   }
 
   private startMatch(cfg: MatchConfig): void {
@@ -243,6 +273,7 @@ export class MatchManager implements CombatWorldAPI {
     this.config = cfg;
     this.lobbyUI.hide();
     this.cleanupFighters();
+    this.switchArenaMap(cfg.mapId);
     this.arena.setThemeColor(cfg.gameMode === 'boss' ? 0xf97316 : 0x38bdf8);
 
     this.player = new Fighter('player', getCharacterBlueprint(cfg.playerArchetype), this.renderer.scene);
@@ -346,6 +377,38 @@ export class MatchManager implements CombatWorldAPI {
     }
   }
 
+  private readonly handleShowcasePointerDown = (e: PointerEvent): void => {
+    if (this.phase !== 'LOBBY') return;
+    const target = e.target as HTMLElement | null;
+    // Only orbit when dragging on the open center 3D stage (not buttons/panels)
+    if (target && target.closest('.panel-card, .mode-tabs, .lobby-card-dock, button, label, input')) return;
+    this.showcaseDragging = true;
+    this.showcaseAutoSpin = false;
+    this.showcaseLastX = e.clientX;
+    this.showcaseLastY = e.clientY;
+  };
+
+  private readonly handleShowcasePointerMove = (e: PointerEvent): void => {
+    if (this.phase !== 'LOBBY' || !this.showcaseDragging) return;
+    const dx = e.clientX - this.showcaseLastX;
+    const dy = e.clientY - this.showcaseLastY;
+    this.showcaseLastX = e.clientX;
+    this.showcaseLastY = e.clientY;
+    this.showcaseYaw += dx * 0.012;
+    this.showcasePitch = THREE.MathUtils.clamp(this.showcasePitch + dy * 0.008, -0.15, 0.72);
+  };
+
+  private readonly handleShowcasePointerUp = (): void => {
+    this.showcaseDragging = false;
+  };
+
+  private readonly handleShowcaseWheel = (e: WheelEvent): void => {
+    if (this.phase !== 'LOBBY') return;
+    const target = e.target as HTMLElement | null;
+    if (target && target.closest('.skill-preview-list, .lobby-card-dock')) return;
+    this.showcaseZoomDist = THREE.MathUtils.clamp(this.showcaseZoomDist + e.deltaY * 0.003, 2.35, 7.5);
+  };
+
   private readonly handleGlobalHotkeys = (e: KeyboardEvent): void => {
     if (e.code === 'KeyM') {
       const muted = this.audio.toggleMute();
@@ -432,7 +495,7 @@ export class MatchManager implements CombatWorldAPI {
 
       this.player.fixedUpdate(dt, this);
       this.enemy.fixedUpdate(dt, this);
-      resolveFighterSeparation(this.player.body, this.enemy.body, Arena.RADIUS);
+      resolveFighterSeparation(this.player.body, this.enemy.body, this.arena.radius);
       this.projectiles.update(dt, this);
 
       if (!this.player.isAlive || !this.enemy.isAlive) {
@@ -522,13 +585,17 @@ export class MatchManager implements CombatWorldAPI {
 
     if (this.phase === 'LOBBY') {
       if (this.showcaseRig && this.showcaseAnimator) {
-        this.showcaseYaw += frameDt * 0.55;
+        if (this.showcaseAutoSpin && !this.showcaseDragging) {
+          this.showcaseYaw += frameDt * 0.45;
+        }
         this.showcaseRig.root.rotation.y = this.showcaseYaw;
         this.showcaseAnimator.update(frameDt, 'IDLE', 0, null, 0);
-        this.showcaseRig.updateVisualEffects(frameDt, 1.8);
+        this.showcaseRig.updateVisualEffects(frameDt, 1.6);
       }
-      this.renderer.camera.position.set(0, 1.95, 4.9);
-      this.renderer.camera.lookAt(0, 1.15, 0);
+      const camY = 0.95 + Math.sin(this.showcasePitch) * this.showcaseZoomDist;
+      const camZ = Math.cos(this.showcasePitch) * this.showcaseZoomDist;
+      this.renderer.camera.position.set(0, Math.max(0.45, camY), camZ);
+      this.renderer.camera.lookAt(0, 0.92, 0);
     } else if (this.player && this.enemy && this.config) {
       this.player.updateVisuals(frameDt);
       this.enemy.updateVisuals(frameDt);
@@ -536,7 +603,7 @@ export class MatchManager implements CombatWorldAPI {
       const lockTarget = this.playerController.lockedOn && this.enemy.isAlive
         ? this.enemy.body.position
         : null;
-      this.tpCam.update(frameDt, this.player.body.position, lockTarget, this.arena.pillars, Arena.RADIUS);
+      this.tpCam.update(frameDt, this.player.body.position, lockTarget, this.arena.pillars, this.arena.radius);
 
       this.hud.update(
         frameDt,

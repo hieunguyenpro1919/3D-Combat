@@ -37,14 +37,19 @@ export function createEnergySlashMaterial(colorHex: number): THREE.ShaderMateria
 
       void main() {
         // vUv.x runs around the arc, vUv.y runs radially inner -> outer
-        float n = noise(vec2(vUv.x * 12.0 - uProgress * 6.0, vUv.y * 6.0));
-        float radialEdge = smoothstep(0.02, 0.35, vUv.y) * smoothstep(1.0, 0.58, vUv.y);
-        float arcHead = smoothstep(uProgress * 1.15 - 0.55, uProgress * 1.15, vUv.x);
-        float arcFade = 1.0 - smoothstep(0.0, 1.0, uProgress);
-        float core = pow(radialEdge, 1.8) * (0.65 + 0.35 * n);
-        vec3 col = mix(uColor * 1.6, vec3(1.0, 1.0, 1.0) * 1.4, smoothstep(0.42, 0.88, core));
-        float alpha = radialEdge * (0.4 + 0.6 * arcHead) * arcFade * (0.7 + 0.5 * n);
-        if (alpha < 0.02) discard;
+        float n = noise(vec2(vUv.x * 16.0 - uProgress * 9.0, vUv.y * 8.0));
+        float n2 = noise(vec2(vUv.x * 28.0 - uProgress * 14.0, vUv.y * 12.0));
+        // Sharp blade crescent outer crest + tapering inner trail
+        float radialEdge = smoothstep(0.0, 0.42, vUv.y) * smoothstep(1.0, 0.78, vUv.y);
+        float outerCrest = smoothstep(0.68, 0.86, vUv.y) * smoothstep(1.0, 0.89, vUv.y);
+        float arcMask = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.82, vUv.x);
+        float sweepHead = smoothstep(uProgress * 1.25 - 0.65, uProgress * 1.25 - 0.08, vUv.x);
+        float arcFade = 1.0 - pow(uProgress, 1.5);
+
+        float energy = (radialEdge * (0.55 + 0.45 * n) + outerCrest * (1.2 + 0.4 * n2)) * arcMask;
+        vec3 col = mix(uColor * 1.85, vec3(1.0, 1.0, 1.0) * 2.1, smoothstep(0.45, 0.95, energy + outerCrest * 0.6));
+        float alpha = energy * (0.35 + 0.65 * sweepHead) * arcFade;
+        if (alpha < 0.025) discard;
         gl_FragColor = vec4(col, alpha);
       }
     `,

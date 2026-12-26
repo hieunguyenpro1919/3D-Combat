@@ -2,6 +2,7 @@ import type { ArchetypeId } from '@/character/ProceduralRig';
 import { CHARACTER_LIST, getCharacterBlueprint } from '@/characters/registry';
 import { resolveBlueprintForms } from '@/combat/CombatTypes';
 import type { CardTextureManager } from '@/cards/CardTextureManager';
+import { ARENA_MAP_LIST, type ArenaMapId } from '@/world/Arena';
 
 export type PlayableArchetypeId = ArchetypeId;
 
@@ -10,6 +11,7 @@ export interface MatchConfig {
   enemyArchetype: ArchetypeId;
   gameMode: 'duel' | 'boss' | 'training';
   difficulty: 'normal' | 'hard' | 'nightmare';
+  mapId: ArenaMapId;
 }
 
 export class LobbyUI {
@@ -17,6 +19,7 @@ export class LobbyUI {
   private readonly cardTextures: CardTextureManager;
   private readonly onStart: (cfg: MatchConfig) => void;
   private readonly onPreviewChange: (archetype: PlayableArchetypeId) => void;
+  private readonly onMapChange: (mapId: ArenaMapId) => void;
   private container: HTMLDivElement | null = null;
   private unsubscribeCards: (() => void) | null = null;
 
@@ -25,6 +28,7 @@ export class LobbyUI {
     enemyArchetype: 'phantom',
     gameMode: 'duel',
     difficulty: 'normal',
+    mapId: 'school',
   };
 
   constructor(
@@ -32,11 +36,13 @@ export class LobbyUI {
     cardTextures: CardTextureManager,
     onStart: (cfg: MatchConfig) => void,
     onPreviewChange: (archetype: PlayableArchetypeId) => void,
+    onMapChange: (mapId: ArenaMapId) => void,
   ) {
     this.root = root;
     this.cardTextures = cardTextures;
     this.onStart = onStart;
     this.onPreviewChange = onPreviewChange;
+    this.onMapChange = onMapChange;
   }
 
   public show(): void {
@@ -135,6 +141,11 @@ export class LobbyUI {
       `;
     }).join('');
 
+    const mapPills = ARENA_MAP_LIST.map((m) => {
+      const active = this.config.mapId === m.id;
+      return `<button class="pill-btn ${active ? 'active' : ''}" data-map="${m.id}" title="${m.description}">${m.shortName}</button>`;
+    }).join('');
+
     const isBoss = this.config.gameMode === 'boss';
     const hasCustom = this.cardTextures.hasCustomImage(selected.id);
 
@@ -190,6 +201,9 @@ export class LobbyUI {
 
         <!-- Center: Crystal-clear 3D Automaton + Hologram Card Showcase -->
         <div class="lobby-center-spacer">
+          <div style="font-size:0.68rem; color:#cbd5e1; opacity:0.8; margin-bottom:6px; letter-spacing:0.08em; text-shadow:0 1px 4px rgba(0,0,0,0.9);">
+            🖱 Kéo chuột để xoay 360° · Cuộn chuột để phóng to cận cảnh
+          </div>
           <div class="showcase-badge" style="color:${selected.accentCss}; border-color:${selected.accentCss}66;">
             ${selected.card.name.toUpperCase()} · "${selected.card.loreQuote}"
           </div>
@@ -198,6 +212,11 @@ export class LobbyUI {
         <!-- Right Panel: Match Setup -->
         <div class="panel-card">
           <div class="panel-heading">Thiết Lập Trận Đấu</div>
+
+          <div class="setup-group">
+            <span class="setup-label">Sàn Đấu (Map)</span>
+            <div class="option-pills">${mapPills}</div>
+          </div>
 
           ${
             isBoss
@@ -263,6 +282,14 @@ export class LobbyUI {
 
     this.container.querySelector('#btn-reset-card')?.addEventListener('click', () => {
       this.cardTextures.resetCustomImage(selected.card);
+    });
+
+    this.container.querySelectorAll<HTMLElement>('[data-map]').forEach((el) => {
+      el.addEventListener('click', () => {
+        this.config.mapId = el.dataset.map as ArenaMapId;
+        this.render();
+        this.onMapChange(this.config.mapId);
+      });
     });
 
     this.container.querySelectorAll<HTMLElement>('[data-enemy]').forEach((el) => {

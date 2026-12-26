@@ -74,6 +74,12 @@ export class ArenaCardDisplay {
     };
   }
 
+  public setArenaRadius(radius: number): void {
+    const zDist = radius + 2.8;
+    this.playerStand.group.position.set(0, 0, zDist);
+    this.enemyStand.group.position.set(0, 0, -zDist);
+  }
+
   public setCards(
     playerTex: THREE.Texture,
     playerAccent: number,

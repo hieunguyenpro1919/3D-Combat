@@ -107,33 +107,34 @@ export class ProceduralRig {
       this.root.scale.setScalar(style.scale);
     }
 
-    // Unified Automaton Mecha Chassis materials (clean titanium/graphite + glowing card-driven core)
+    // Unified Automaton Mecha Chassis materials:
+    // High-contrast satin pearl-slate armor + dark graphite inner frame so bevels & silhouette POP!
     this.chassisArmorMat = new THREE.MeshStandardMaterial({
-      color: style.id === 'boss_warden' ? 0x18181b : 0x263248,
-      roughness: 0.3,
-      metalness: 0.76,
+      color: style.id === 'boss_warden' ? 0x27272a : 0x7a8ca6,
+      roughness: 0.34,
+      metalness: 0.52,
     });
     this.chassisDarkMat = new THREE.MeshStandardMaterial({
-      color: 0x0f172a,
-      roughness: 0.5,
-      metalness: 0.45,
+      color: style.id === 'boss_warden' ? 0x0f1014 : 0x1a2232,
+      roughness: 0.48,
+      metalness: 0.62,
     });
     this.trimMat = new THREE.MeshStandardMaterial({
-      color: 0xdbeafe,
-      roughness: 0.22,
-      metalness: 0.88,
+      color: style.id === 'boss_warden' ? 0xd4d4d8 : 0xe2e8f0,
+      roughness: 0.24,
+      metalness: 0.78,
     });
     this.glowMat = new THREE.MeshStandardMaterial({
       color: style.accentColor,
       emissive: style.accentColor,
-      emissiveIntensity: 2.5,
+      emissiveIntensity: 2.0,
       roughness: 0.15,
       metalness: 0.1,
     });
     this.whiteCoreMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       emissive: 0xffffff,
-      emissiveIntensity: 2.0,
+      emissiveIntensity: 1.5,
       roughness: 0.1,
     });
 
@@ -220,53 +221,124 @@ export class ProceduralRig {
     const glow = this.glowMat;
     const core = this.whiteCoreMat;
 
-    // Pelvis & Mechanical Belt
-    this.addShadowMesh(this.pelvis, createBeveledChestGeo(0.38, 0.26, 0.2, 0.22), dark, [0, -0.09, 0]);
-    this.addShadowMesh(this.pelvis, new THREE.BoxGeometry(0.16, 0.08, 0.28), trim, [0, 0.04, -0.02]);
+    // ─── PELVIS, HYDRAULIC ABDOMEN & ARMORED WAIST SKIRTS ───
+    this.addShadowMesh(this.pelvis, createBeveledChestGeo(0.36, 0.24, 0.18, 0.24), dark, [0, -0.09, 0]);
+    this.addShadowMesh(this.pelvis, createBeveledChestGeo(0.18, 0.11, 0.2, 0.08), armor, [0, -0.1, -0.14]);
+    this.addShadowMesh(this.pelvis, new THREE.BoxGeometry(0.18, 0.07, 0.3), trim, [0, 0.06, -0.01]);
+    this.addShadowMesh(this.pelvis, new THREE.BoxGeometry(0.06, 0.04, 0.06), glow, [0, 0.06, -0.16]);
 
-    // Beveled Mecha Torso + Glowing Chest Card Core Slot!
-    this.addShadowMesh(this.torso, createBeveledChestGeo(0.54, 0.35, 0.5, 0.25), armor, [0, 0.02, 0]);
-    this.addShadowMesh(this.torso, new THREE.TorusGeometry(0.14, 0.032, 8, 16), trim, [0, 0.52, 0]).rotation.x = Math.PI / 2;
+    // Front & Side Mecha Waist Skirts (iconic Gundam/Armored Core silhouette)
+    for (const side of [-1, 1]) {
+      const fSkirt = this.addShadowMesh(this.pelvis, createBeveledChestGeo(0.15, 0.12, 0.24, 0.04), armor, [side * 0.14, -0.14, -0.13]);
+      fSkirt.rotation.x = 0.14;
+      fSkirt.rotation.z = side * -0.12;
+      const sSkirt = this.addShadowMesh(this.pelvis, createBeveledChestGeo(0.2, 0.14, 0.26, 0.05), dark, [side * 0.22, -0.13, 0]);
+      sSkirt.rotation.y = Math.PI / 2;
+      sSkirt.rotation.z = side * 0.18;
+    }
 
-    // Card Core Slot Housing on front chest (-Z)
-    this.addShadowMesh(this.torso, new THREE.BoxGeometry(0.18, 0.24, 0.05), dark, [0, 0.3, -0.14]);
-    this.addShadowMesh(this.torso, new THREE.BoxGeometry(0.12, 0.18, 0.055), glow, [0, 0.3, -0.15]);
-    this.addShadowMesh(this.torso, new THREE.BoxGeometry(0.06, 0.12, 0.06), core, [0, 0.3, -0.155]);
+    // Segmented Hydraulic Spine / Waist connecting pelvis to chest
+    this.addShadowMesh(this.torso, new THREE.CylinderGeometry(0.11, 0.13, 0.16, 8), dark, [0, 0.03, 0]);
+    for (const side of [-1, 1]) {
+      const piston = this.addShadowMesh(this.torso, new THREE.CylinderGeometry(0.024, 0.024, 0.18, 6), trim, [side * 0.1, 0.03, -0.06]);
+      piston.rotation.z = side * -0.22;
+    }
 
-    // Twin Back Thruster Vents (+Z)
-    this.addShadowMesh(this.torso, new THREE.CylinderGeometry(0.06, 0.08, 0.16, 6), dark, [-0.14, 0.32, 0.17]).rotation.x = 0.4;
-    this.addShadowMesh(this.torso, new THREE.CylinderGeometry(0.06, 0.08, 0.16, 6), dark, [0.14, 0.32, 0.17]).rotation.x = 0.4;
-    this.addShadowMesh(this.torso, new THREE.SphereGeometry(0.045, 8, 8), glow, [-0.14, 0.28, 0.22]);
-    this.addShadowMesh(this.torso, new THREE.SphereGeometry(0.045, 8, 8), glow, [0.14, 0.28, 0.22]);
+    // ─── SCULPTED V-TAPERED CHEST + LAYERED PECTORAL PLATES + CARD CORE ───
+    this.addShadowMesh(this.torso, createBeveledChestGeo(0.56, 0.32, 0.42, 0.26), dark, [0, 0.1, 0]);
+    // Outer raised chest armor plates (left & right pectorals)
+    for (const side of [-1, 1]) {
+      const pec = this.addShadowMesh(this.torso, createBeveledChestGeo(0.24, 0.16, 0.26, 0.08), armor, [side * 0.16, 0.22, -0.12]);
+      pec.rotation.y = side * -0.18;
+      pec.rotation.x = -0.1;
+      // Glowing shoulder intake slit
+      this.addShadowMesh(this.torso, new THREE.BoxGeometry(0.11, 0.03, 0.05), glow, [side * 0.18, 0.37, -0.165]);
+      // High armored collar fin
+      const collar = this.addShadowMesh(this.torso, new THREE.BoxGeometry(0.04, 0.12, 0.24), trim, [side * 0.14, 0.54, 0.02]);
+      collar.rotation.z = side * -0.25;
+    }
 
-    // Angular Mecha Head + Glowing Visor (-Z)
-    this.addShadowMesh(this.head, new THREE.CylinderGeometry(0.135, 0.16, 0.29, 6), armor, [0, 0.15, 0]);
-    this.addShadowMesh(this.head, new THREE.BoxGeometry(0.24, 0.055, 0.08), glow, [0, 0.16, -0.12]);
-    this.addShadowMesh(this.head, new THREE.BoxGeometry(0.18, 0.025, 0.085), core, [0, 0.16, -0.13]);
+    // Recessed Center Chest Card Core Slot (-Z)
+    this.addShadowMesh(this.torso, new THREE.BoxGeometry(0.19, 0.26, 0.07), trim, [0, 0.31, -0.15]);
+    this.addShadowMesh(this.torso, new THREE.BoxGeometry(0.14, 0.21, 0.075), dark, [0, 0.31, -0.156]);
+    this.addShadowMesh(this.torso, new THREE.BoxGeometry(0.095, 0.16, 0.08), glow, [0, 0.31, -0.16]);
+    this.addShadowMesh(this.torso, new THREE.BoxGeometry(0.045, 0.1, 0.085), core, [0, 0.31, -0.165]);
 
-    // Articulated Ball Joints
-    const jointGeo = new THREE.SphereGeometry(0.085, 10, 10);
-    this.addShadowMesh(this.shoulderL, jointGeo, trim);
-    this.addShadowMesh(this.shoulderR, jointGeo, trim);
-    this.addShadowMesh(this.elbowL, new THREE.SphereGeometry(0.068, 8, 8), trim);
-    this.addShadowMesh(this.elbowR, new THREE.SphereGeometry(0.068, 8, 8), trim);
-    this.addShadowMesh(this.kneeL, new THREE.SphereGeometry(0.082, 8, 8), trim);
-    this.addShadowMesh(this.kneeR, new THREE.SphereGeometry(0.082, 8, 8), trim);
+    // Sleek Back Reactor Pack + Angled Twin Thruster Fins (+Z)
+    this.addShadowMesh(this.torso, createBeveledChestGeo(0.38, 0.28, 0.32, 0.14), armor, [0, 0.18, 0.17]);
+    for (const side of [-1, 1]) {
+      const nozzle = this.addShadowMesh(this.torso, new THREE.CylinderGeometry(0.055, 0.08, 0.18, 8), dark, [side * 0.13, 0.28, 0.24]);
+      nozzle.rotation.x = 0.45;
+      this.addShadowMesh(this.torso, new THREE.SphereGeometry(0.042, 8, 8), glow, [side * 0.13, 0.22, 0.29]);
+      const fin = this.addShadowMesh(this.torso, new THREE.BoxGeometry(0.03, 0.24, 0.14), trim, [side * 0.2, 0.46, 0.22]);
+      fin.rotation.x = -0.35;
+      fin.rotation.z = side * -0.28;
+    }
 
-    // Mechanical Arms
-    this.addShadowMesh(this.shoulderL, createLimbGeo(0.082, 0.068, 0.3), dark, [0, -0.16, 0]);
-    this.addShadowMesh(this.elbowL, createLimbGeo(0.075, 0.06, 0.28), armor, [0, -0.15, 0]);
-    this.addShadowMesh(this.shoulderR, createLimbGeo(0.082, 0.068, 0.3), dark, [0, -0.16, 0]);
-    this.addShadowMesh(this.elbowR, createLimbGeo(0.075, 0.06, 0.28), armor, [0, -0.15, 0]);
+    // ─── SCULPTED MECHA HEAD (NECK, CHEEK GUARDS, BROW, VISOR, EAR ANTENNAS) ───
+    this.addShadowMesh(this.head, new THREE.CylinderGeometry(0.068, 0.085, 0.11, 8), dark, [0, 0.02, 0]);
+    this.addShadowMesh(this.head, new THREE.BoxGeometry(0.24, 0.25, 0.27), armor, [0, 0.17, 0.01]);
+    // Sloped top crown cap
+    this.addShadowMesh(this.head, createBeveledChestGeo(0.22, 0.26, 0.08, 0.25), trim, [0, 0.28, 0.01]);
+    // Cheek / jawline guards
+    for (const side of [-1, 1]) {
+      const cheek = this.addShadowMesh(this.head, new THREE.BoxGeometry(0.05, 0.15, 0.22), trim, [side * 0.125, 0.12, -0.02]);
+      cheek.rotation.y = side * -0.15;
+      // Sleek swept-back ear sensor fins
+      const ear = this.addShadowMesh(this.head, new THREE.BoxGeometry(0.025, 0.14, 0.12), trim, [side * 0.145, 0.22, 0.06]);
+      ear.rotation.x = -0.45;
+    }
+    // Lower face mask plate + sharp V-visor
+    this.addShadowMesh(this.head, new THREE.BoxGeometry(0.16, 0.08, 0.07), dark, [0, 0.09, -0.125]);
+    this.addShadowMesh(this.head, new THREE.BoxGeometry(0.21, 0.055, 0.06), glow, [0, 0.18, -0.12]);
+    this.addShadowMesh(this.head, new THREE.BoxGeometry(0.17, 0.025, 0.068), core, [0, 0.18, -0.126]);
+    // Center brow ridge
+    this.addShadowMesh(this.head, new THREE.BoxGeometry(0.05, 0.07, 0.08), armor, [0, 0.22, -0.13]);
 
-    // Mechanical Legs + Greaves + Feet
-    this.addShadowMesh(this.hipL, createLimbGeo(0.105, 0.082, 0.4), dark, [0, -0.21, 0]);
-    this.addShadowMesh(this.kneeL, createLimbGeo(0.088, 0.072, 0.42), armor, [0, -0.22, 0]);
-    this.addShadowMesh(this.kneeL, new THREE.BoxGeometry(0.14, 0.08, 0.24), trim, [0, -0.42, -0.04]);
+    // ─── ARTICULATED ARMS (SHOULDER SPHERES, UPPER ARM, ELBOW, VAMBRACES, HANDS) ───
+    const jointGeo = new THREE.SphereGeometry(0.086, 12, 12);
+    for (const [sh, el, side] of [
+      [this.shoulderL, this.elbowL, -1],
+      [this.shoulderR, this.elbowR, 1],
+    ] as const) {
+      this.addShadowMesh(sh, jointGeo, dark);
+      this.addShadowMesh(sh, createLimbGeo(0.082, 0.066, 0.28), dark, [0, -0.16, 0]);
+      // Outer bicep armor plate
+      this.addShadowMesh(sh, new THREE.BoxGeometry(0.11, 0.2, 0.14), armor, [side * 0.04, -0.15, 0]);
 
-    this.addShadowMesh(this.hipR, createLimbGeo(0.105, 0.082, 0.4), dark, [0, -0.21, 0]);
-    this.addShadowMesh(this.kneeR, createLimbGeo(0.088, 0.072, 0.42), armor, [0, -0.22, 0]);
-    this.addShadowMesh(this.kneeR, new THREE.BoxGeometry(0.14, 0.08, 0.24), trim, [0, -0.42, -0.04]);
+      this.addShadowMesh(el, new THREE.SphereGeometry(0.066, 10, 10), trim);
+      // Forearm inner frame + flared sculpted vambrace
+      this.addShadowMesh(el, createLimbGeo(0.068, 0.056, 0.28), dark, [0, -0.15, 0]);
+      this.addShadowMesh(el, createBeveledChestGeo(0.12, 0.15, 0.24, 0.14), armor, [side * 0.015, -0.25, 0]);
+      // Glowing wrist ring + mechanical fist
+      this.addShadowMesh(el, new THREE.BoxGeometry(0.125, 0.032, 0.125), glow, [0, -0.26, 0]);
+      this.addShadowMesh(el, new THREE.BoxGeometry(0.1, 0.095, 0.11), dark, [0, -0.33, 0]);
+    }
+
+    // ─── ARTICULATED LEGS (THIGH ARMOR, KNEE GUARD, FLARED GREAVE, MECHA BOOT) ───
+    for (const [hip, knee] of [
+      [this.hipL, this.kneeL],
+      [this.hipR, this.kneeR],
+    ] as const) {
+      this.addShadowMesh(hip, new THREE.SphereGeometry(0.09, 10, 10), dark);
+      this.addShadowMesh(hip, createLimbGeo(0.1, 0.08, 0.4), dark, [0, -0.21, 0]);
+      // Layered thigh plate
+      this.addShadowMesh(hip, createBeveledChestGeo(0.19, 0.14, 0.32, 0.16), armor, [0, -0.35, -0.02]);
+
+      // Knee sphere + sharp protruding knee guard
+      this.addShadowMesh(knee, new THREE.SphereGeometry(0.08, 10, 10), trim);
+      const kneeCap = this.addShadowMesh(knee, createBeveledChestGeo(0.13, 0.09, 0.16, 0.08), trim, [0, -0.08, -0.09]);
+      kneeCap.rotation.x = -0.12;
+
+      // Flared armored greave + glowing shin vent
+      this.addShadowMesh(knee, createLimbGeo(0.082, 0.068, 0.4), dark, [0, -0.21, 0]);
+      this.addShadowMesh(knee, createBeveledChestGeo(0.16, 0.21, 0.34, 0.17), armor, [0, -0.38, 0.01]);
+      this.addShadowMesh(knee, new THREE.BoxGeometry(0.06, 0.14, 0.04), glow, [0, -0.24, -0.085]);
+
+      // Split armored mecha foot (heel + angled toe sabaton)
+      this.addShadowMesh(knee, new THREE.BoxGeometry(0.15, 0.075, 0.16), dark, [0, -0.42, 0.03]);
+      this.addShadowMesh(knee, createBeveledChestGeo(0.14, 0.16, 0.075, 0.16), trim, [0, -0.455, -0.09]);
+    }
   }
 
   private clearSockets(): void {
@@ -310,7 +382,8 @@ export class ProceduralRig {
 
     for (let i = 0; i < segments; i++) {
       const pivot = new THREE.Group();
-      pivot.position.set(0, i === 0 ? 0.46 : -segLen, i === 0 ? 0.17 : 0);
+      // Anchor behind the back reactor pack (+Z = back, -Z = front)
+      pivot.position.set(0, i === 0 ? 0.44 : -segLen, i === 0 ? 0.26 : 0);
       const w = width * (1 - i * 0.14);
       const plate = new THREE.Mesh(new THREE.PlaneGeometry(w, segLen * 1.08), mat);
       plate.position.set(0, -segLen * 0.5, 0);
@@ -337,7 +410,7 @@ export class ProceduralRig {
       const pauldronGeo = createBeveledChestGeo(0.32, 0.22, 0.22, 0.28);
       this.addShadowMesh(this.socketShoulderL, pauldronGeo, armor, [-0.07, -0.05, 0]).rotation.z = 0.25;
       this.addShadowMesh(this.socketShoulderR, pauldronGeo.clone(), armor, [0.07, -0.05, 0]).rotation.z = -0.25;
-      this.addShadowMesh(this.socketHead, new THREE.BoxGeometry(0.05, 0.2, 0.38), glow, [0, 0.32, 0]);
+      this.addShadowMesh(this.socketHead, new THREE.BoxGeometry(0.05, 0.12, 0.3), glow, [0, 0.35, 0.04]);
       this.buildClothChain(this.socketBack, 0.42, accentColor, 0.55, 4);
 
       const hilt = this.addShadowMesh(this.socketWeaponR, new THREE.CylinderGeometry(0.032, 0.032, 0.38, 8), dark);
@@ -539,12 +612,13 @@ export class ProceduralRig {
       r.rotation.y += dt * 0.9;
     }
 
+    // Negative X rotation swings downward cloth (0,-1,0) BACKWARD toward +Z (never through chest/groin!)
     for (let i = 0; i < this.clothSegments.length; i++) {
       const seg = this.clothSegments[i];
-      const wave = Math.sin(this.elapsed * (6.5 + moveSpeed * 1.2) - i * 0.85) * (0.1 + i * 0.04);
-      const windLift = i === 0 ? 0.34 + Math.min(0.8, moveSpeed * 0.085) : 0.06 + Math.min(0.18, moveSpeed * 0.02);
-      seg.rotation.x = windLift + wave;
-      seg.rotation.z = Math.cos(this.elapsed * 4.8 - i * 0.6) * (0.04 + i * 0.025);
+      const wave = Math.sin(this.elapsed * (6.5 + moveSpeed * 1.2) - i * 0.85) * (0.09 + i * 0.035);
+      const windLift = i === 0 ? 0.28 + Math.min(0.68, moveSpeed * 0.075) : 0.06 + Math.min(0.16, moveSpeed * 0.02);
+      seg.rotation.x = -(windLift + wave);
+      seg.rotation.z = Math.cos(this.elapsed * 4.8 - i * 0.6) * (0.04 + i * 0.02);
     }
 
     if (this.markIndicatorRing.visible) {

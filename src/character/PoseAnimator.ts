@@ -126,35 +126,50 @@ export class PoseAnimator {
 
     switch (state) {
       case 'IDLE': {
-        const breath = Math.sin(t) * 0.03;
-        p.pelvisY = 0.92 + breath * 0.5;
+        const breath = Math.sin(t) * 0.025;
+        p.pelvisY = 0.92 + breath * 0.45;
+        // NOTE: In Three.js (forward = -Z), for downward-hanging arms:
+        //   shoulderL (-X side): NEGATIVE rotation.z swings arm OUTWARD (-X)
+        //   shoulderR (+X side): POSITIVE rotation.z swings arm OUTWARD (+X)
         if (this.archetype === 'vanguard') {
-          p.torso.set(0.05, -0.22, 0);
-          p.head.set(0, 0.2, 0);
-          p.shoulderR.set(0.35, -0.2, -0.25);
-          p.elbowR.set(0.55, 0, 0);
-          p.shoulderL.set(0.2, 0.15, 0.2);
-          p.elbowL.set(0.4, 0, 0);
-        } else if (this.archetype === 'arcanist') {
-          p.pelvisY = 0.98 + Math.sin(t * 1.1) * 0.05; // Slight levitation feel
-          p.torso.set(0.04, -0.15, 0);
-          p.shoulderR.set(0.55, 0, -0.15);
-          p.elbowR.set(0.45, 0, 0);
-          p.shoulderL.set(0.35, 0.2, 0.25);
-          p.elbowL.set(0.6, 0, 0);
-        } else {
-          // Phantom crouched assassin stance
-          p.pelvisY = 0.85 + breath * 0.4;
-          p.torso.set(0.22, 0, 0);
-          p.head.set(-0.15, 0, 0);
-          p.shoulderR.set(-0.35, 0, -0.35);
+          p.torso.set(0.04, -0.18, 0);
+          p.head.set(0, 0.16, 0);
+          p.shoulderR.set(0.32, -0.12, 0.24);
           p.elbowR.set(0.5, 0, 0);
-          p.shoulderL.set(-0.35, 0, 0.35);
-          p.elbowL.set(0.5, 0, 0);
-          p.hipL.set(-0.15, 0, -0.06);
-          p.kneeL.set(-0.25, 0, 0);
-          p.hipR.set(0.15, 0, 0.06);
-          p.kneeR.set(-0.25, 0, 0);
+          p.shoulderL.set(0.18, 0.1, -0.22);
+          p.elbowL.set(0.38, 0, 0);
+          p.hipL.set(-0.08, 0, -0.05);
+          p.hipR.set(0.08, 0, 0.05);
+        } else if (this.archetype === 'arcanist' || this.archetype === 'ton_thieu_gia') {
+          p.pelvisY = 0.98 + Math.sin(t * 1.1) * 0.045;
+          p.torso.set(0.03, -0.12, 0);
+          p.shoulderR.set(0.45, 0, 0.2);
+          p.elbowR.set(0.45, 0, 0);
+          p.shoulderL.set(0.28, 0.12, -0.24);
+          p.elbowL.set(0.55, 0, 0);
+        } else if (this.archetype === 'phantom' || this.archetype === 'vo_hu_dong') {
+          // Wide dynamic assassin stance with dual daggers flared OUTWARD
+          p.pelvisY = 0.87 + breath * 0.4;
+          p.torso.set(0.16, 0, 0);
+          p.head.set(-0.12, 0, 0);
+          p.shoulderR.set(-0.22, -0.15, 0.34);
+          p.elbowR.set(0.42, 0, 0);
+          p.shoulderL.set(-0.22, 0.15, -0.34);
+          p.elbowL.set(0.42, 0, 0);
+          p.hipL.set(-0.14, 0, -0.08);
+          p.kneeL.set(-0.2, 0, 0);
+          p.hipR.set(0.14, 0, 0.08);
+          p.kneeR.set(-0.2, 0, 0);
+        } else {
+          // Tall heroic martial stance for Cong Toan Y, Luu Hoang, Nguyen Tan, Thuan Vo Dich, Boss
+          p.torso.set(0.05, -0.1, 0);
+          p.head.set(0, 0.08, 0);
+          p.shoulderR.set(0.18, 0, 0.22);
+          p.elbowR.set(0.42, 0, 0);
+          p.shoulderL.set(0.18, 0, -0.22);
+          p.elbowL.set(0.42, 0, 0);
+          p.hipL.set(-0.06, 0, -0.06);
+          p.hipR.set(0.06, 0, 0.06);
         }
         break;
       }
@@ -162,28 +177,27 @@ export class PoseAnimator {
       case 'MOVE': {
         const stride = Math.sin(t);
         const opp = Math.sin(t + Math.PI);
-        const lean = Math.min(0.32, speed * 0.032);
-        p.pelvisY = 0.9 + Math.abs(Math.cos(t)) * 0.055;
-        p.torso.set(lean, stride * 0.12, 0);
+        const lean = Math.min(0.3, speed * 0.03);
+        p.pelvisY = 0.9 + Math.abs(Math.cos(t)) * 0.05;
+        p.torso.set(lean, stride * 0.1, 0);
         p.head.set(-lean * 0.6, -stride * 0.08, 0);
 
-        p.hipL.set(stride * 0.68, 0, 0);
-        p.kneeL.set(-Math.max(0, -stride) * 0.85 - 0.1, 0, 0);
-        p.hipR.set(opp * 0.68, 0, 0);
-        p.kneeR.set(-Math.max(0, -opp) * 0.85 - 0.1, 0, 0);
+        p.hipL.set(stride * 0.65, 0, 0);
+        p.kneeL.set(-Math.max(0, -stride) * 0.8 - 0.1, 0, 0);
+        p.hipR.set(opp * 0.65, 0, 0);
+        p.kneeR.set(-Math.max(0, -opp) * 0.8 - 0.1, 0, 0);
 
-        if (this.archetype === 'phantom') {
-          // Ninja swept-back arms while sprinting
-          p.torso.x = lean + 0.18;
-          p.shoulderL.set(-0.65, 0, 0.28);
-          p.shoulderR.set(-0.65, 0, -0.28);
+        if (this.archetype === 'phantom' || this.archetype === 'vo_hu_dong') {
+          p.torso.x = lean + 0.16;
+          p.shoulderL.set(-0.62, 0, -0.28);
+          p.shoulderR.set(-0.62, 0, 0.28);
           p.elbowL.set(0.25, 0, 0);
           p.elbowR.set(0.25, 0, 0);
         } else {
-          p.shoulderL.set(opp * 0.45, 0, 0.18);
-          p.elbowL.set(0.5, 0, 0);
-          p.shoulderR.set(stride * 0.3 + 0.25, 0, -0.2);
-          p.elbowR.set(0.55, 0, 0);
+          p.shoulderL.set(opp * 0.42, 0, -0.18);
+          p.elbowL.set(0.48, 0, 0);
+          p.shoulderR.set(stride * 0.28 + 0.2, 0, 0.2);
+          p.elbowR.set(0.5, 0, 0);
         }
         break;
       }
@@ -191,8 +205,8 @@ export class PoseAnimator {
       case 'JUMP': {
         p.pelvisY = 0.96;
         p.torso.set(0.12, 0, 0);
-        p.shoulderL.set(0.5, 0, 0.35);
-        p.shoulderR.set(0.5, 0, -0.35);
+        p.shoulderL.set(0.45, 0, -0.35);
+        p.shoulderR.set(0.45, 0, 0.35);
         p.hipL.set(0.45, 0, 0);
         p.kneeL.set(-0.75, 0, 0);
         p.hipR.set(0.2, 0, 0);
@@ -204,8 +218,8 @@ export class PoseAnimator {
         p.pelvisY = 0.78;
         p.torso.set(0.52, 0, 0);
         p.head.set(-0.35, 0, 0);
-        p.shoulderL.set(-0.75, 0, 0.3);
-        p.shoulderR.set(-0.75, 0, -0.3);
+        p.shoulderL.set(-0.75, 0, -0.3);
+        p.shoulderR.set(-0.75, 0, 0.3);
         p.hipL.set(0.55, 0, 0);
         p.kneeL.set(-0.65, 0, 0);
         p.hipR.set(-0.55, 0, 0);
@@ -240,8 +254,8 @@ export class PoseAnimator {
         p.pelvisY = 0.88;
         p.torso.set(-0.32, 0.18, 0.08);
         p.head.set(-0.25, 0, 0);
-        p.shoulderL.set(0.4, 0, 0.55);
-        p.shoulderR.set(0.4, 0, -0.55);
+        p.shoulderL.set(0.4, 0, -0.55);
+        p.shoulderR.set(0.4, 0, 0.55);
         break;
       }
 
@@ -250,8 +264,8 @@ export class PoseAnimator {
         p.pelvisY = 0.62;
         p.torso.set(0.48, wobble, wobble * 0.6);
         p.head.set(0.35, 0, 0);
-        p.shoulderL.set(0.25, 0, 0.25);
-        p.shoulderR.set(0.25, 0, -0.25);
+        p.shoulderL.set(0.25, 0, -0.25);
+        p.shoulderR.set(0.25, 0, 0.25);
         p.hipL.set(0.75, 0, 0);
         p.kneeL.set(-1.35, 0, 0);
         p.hipR.set(0.55, 0, 0);
@@ -263,8 +277,8 @@ export class PoseAnimator {
         p.pelvisY = 0.22;
         p.torso.set(1.38, 0.15, 0.2);
         p.head.set(0.3, 0.4, 0);
-        p.shoulderL.set(0.2, 0, 1.1);
-        p.shoulderR.set(0.2, 0, -1.1);
+        p.shoulderL.set(0.2, 0, -1.1);
+        p.shoulderR.set(0.2, 0, 1.1);
         p.hipL.set(-0.2, 0, -0.2);
         p.hipR.set(-0.1, 0, 0.25);
         break;
