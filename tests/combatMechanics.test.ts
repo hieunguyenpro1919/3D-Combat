@@ -5,9 +5,13 @@ import { ProjectileManager } from '@/combat/ProjectileManager';
 import { VANGUARD_BLUEPRINT } from '@/characters/vanguard';
 import { PHANTOM_BLUEPRINT } from '@/characters/phantom';
 import { BOSS_WARDEN_BLUEPRINT } from '@/characters/bossWarden';
+import { CONG_TOAN_Y_BLUEPRINT, SWORD_INTENT_KEY } from '@/characters/congToanY';
+import { CHARACTER_MAP } from '@/characters/registry';
+import { ProceduralRig } from '@/character/ProceduralRig';
 import { AIController } from '@/controllers/AIController';
 import { computeMatchRank } from '@/game/MatchStats';
 import type { CombatWorldAPI, DamagePayload } from '@/combat/CombatTypes';
+import { createCardVariant, resolveBlueprintForms } from '@/combat/CombatTypes';
 import { testAttackShapeVsCapsule } from '@/physics/SpatialSolver';
 
 function makeTestWorld(
@@ -33,6 +37,7 @@ function makeTestWorld(
     triggerHitstop: () => {},
     addCameraShake: () => {},
     triggerUltCinematic: () => {},
+    triggerUltCardEffect: () => {},
     setArenaThemeColor: (c) => hooks?.onTheme?.(c),
     spawnFloatingText: () => {},
   };
@@ -261,5 +266,157 @@ describe('Combat Mechanics', () => {
     // During Shadowstep active window, incoming hit is evaded via i-frames
     const report = phantom.receiveHit(sampleHit({ damage: 100 }), vanguard, world);
     expect(report.outcome).toBe('EVADED');
+  });
+
+  it('every character blueprint defines valid SoulCard metadata', () => {
+    for (const bp of Object.values(CHARACTER_MAP)) {
+      expect(bp.card.id).toBe(bp.id);
+      expect(bp.card.defaultImagePath).toMatch(/^\/cards\/.+\.png$/);
+      expect(bp.card.roleTag.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('Automaton ProceduralRig cleanly swaps 7 equipment sockets via equipLoadout()', () => {
+    const rig = new ProceduralRig(VANGUARD_BLUEPRINT.visual);
+    expect(rig.currentEquipment).toBe('vanguard');
+    expect(rig.aegisShieldMesh).not.toBeNull();
+    expect(rig.socketWeaponL.children.length).toBe(0);
+
+    rig.equipLoadout('phantom', PHANTOM_BLUEPRINT.card.accentHex);
+    expect(rig.currentEquipment).toBe('phantom');
+    expect(rig.aegisShieldMesh).toBeNull();
+    expect(rig.socketWeaponL.children.length).toBeGreaterThan(0);
+    expect(rig.socketWeaponR.children.length).toBeGreaterThan(0);
+
+    rig.equipLoadout('arcanist', 0xc084fc);
+    expect(rig.currentEquipment).toBe('arcanist');
+    expect(rig.socketWeaponL.children.length).toBe(0);
+    expect(rig.socketBack.children.length).toBeGreaterThan(0);
+  });
+
+  it('Công Toàn Ý passive <Kiếm Trong Tâm> charges swordIntent continuously', () => {
+    const cty = new Fighter('p1', CONG_TOAN_Y_BLUEPRINT, null);
+    const dummy = new Fighter('p2', VANGUARD_BLUEPRINT, null);
+    const world = makeTestWorld(cty, dummy);
+
+    cty.resetForRound(new THREE.Vector3(0, 0, 3), 0);
+    const initial = cty.getResource(SWORD_INTENT_KEY, 0);
+    for (let i = 0; i < 60; i++) {
+      cty.fixedUpdate(1 / 60, world);
+    }
+    const after1s = cty.getResource(SWORD_INTENT_KEY, 0);
+    expect(after1s).toBeGreaterThan(initial + 18);
+  });
+
+  it('Công Toàn Ý <Sống Kiếm> (LMB) crits and stuns target', () => {
+    const cty = new Fighter('p1', CONG_TOAN_Y_BLUEPRINT, null);
+    const target = new Fighter('p2', PHANTOM_BLUEPRINT, null);
+    const world = makeTestWorld(cty, target);
+
+    cty.resetForRound(new THREE.Vector3(0, 0, 1.5), 0);
+    target.resetForRound(new THREE.Vector3(0, 0, -0.8), Math.PI);
+
+    cty.tryBasicAttack(new THREE.Vector3(0, 0, -1), target.body.position, world);
+    for (let i = 0; i < 16; i++) {
+      cty.fixedUpdate(1 / 60, world);
+      target.fixedUpdate(1 / 60, world);
+    }
+
+    expect(target.state).toBe('STAGGERED');
+    // 58 * 1.65 crit = 96 damage
+    expect(target.hp).toBe(PHANTOM_BLUEPRINT.stats.maxHp - 96);
+  });
+
+  it('Công Toàn Ý <Toàn Ý Chém!> (R) scales with swordIntent and pierces Dash i-frames & Aegis Counter', () => {
+    const cty = new Fighter('p1', CONG_TOAN_Y_BLUEPRINT, null);
+    const vanguard = new Fighter('p2', VANGUARD_BLUEPRINT, null);
+    const world = makeTestWorld(cty, vanguard);
+
+    cty.resetForRound(new THREE.Vector3(0, 0, 2.0), 0);
+    vanguard.resetForRound(new THREE.Vector3(0, 0, -2.5), Math.PI);
+
+    // Charge high Sword Intent (200%)
+    cty.setResource(SWORD_INTENT_KEY, 200);
+
+    const cast = cty.tryCastSkill('R', new THREE.Vector3(0, 0, -1), vanguard.body.position, world);
+    expect(cast).toBe(true);
+
+    // Advance to t = 0.25s, then Vanguard dashes forward (entering i-frames right as the 0.31s slash hits!)
+    for (let i = 0; i < 15; i++) {
+      cty.fixedUpdate(1 / 60, world);
+      vanguard.fixedUpdate(1 / 60, world);
+    }
+    vanguard.tryDash(new THREE.Vector3(0, 0, 1), world);
+
+    for (let i = 0; i < 10; i++) {
+      cty.fixedUpdate(1 / 60, world);
+      vanguard.fixedUpdate(1 / 60, world);
+    }
+
+    // Sword Intent was consumed and True Damage pierced invulnerability!
+    expect(cty.getResource(SWORD_INTENT_KEY, 0)).toBeLessThan(20);
+    expect(vanguard.hp).toBeLessThan(VANGUARD_BLUEPRINT.stats.maxHp - 350);
+  });
+
+  it('Fighter.switchForm() swaps activeForm, stats, and skillSlots cleanly', () => {
+    const multiFormBp = {
+      ...CONG_TOAN_Y_BLUEPRINT,
+      defaultFormId: 'base',
+      forms: {
+        base: {
+          id: 'base',
+          name: 'Base Form',
+          equipmentStyle: 'single_sword' as const,
+          accentHex: 0xfacc15,
+          stats: CONG_TOAN_Y_BLUEPRINT.stats,
+          basicCombo: CONG_TOAN_Y_BLUEPRINT.basicCombo,
+          skillSlots: CONG_TOAN_Y_BLUEPRINT.skillSlots!,
+        },
+        awakened: {
+          id: 'awakened',
+          name: 'Awakened Form',
+          equipmentStyle: 'vanguard' as const,
+          accentHex: 0xff2a55,
+          stats: { ...CONG_TOAN_Y_BLUEPRINT.stats, maxHp: 1400, moveSpeed: 9.0 },
+          basicCombo: CONG_TOAN_Y_BLUEPRINT.basicCombo,
+          skillSlots: [],
+        },
+      },
+    };
+
+    const fighter = new Fighter('p1', multiFormBp, null);
+    expect(fighter.activeFormId).toBe('base');
+    expect(fighter.stats.maxHp).toBe(1050);
+
+    const switched = fighter.switchForm('awakened');
+    expect(switched).toBe(true);
+    expect(fighter.activeFormId).toBe('awakened');
+    expect(fighter.stats.maxHp).toBe(1400);
+    expect(fighter.activeForm.skillSlots.length).toBe(0);
+  });
+
+  it('createCardVariant() creates a Form card overriding only 1 skill while inheriting passive & other skills', () => {
+    const customE = {
+      key: 'E' as const,
+      skill: {
+        ...CONG_TOAN_Y_BLUEPRINT.skillSlots![0].skill,
+        id: 'cty_form2_e',
+        name: 'Kiếm Khí Hộ Thể',
+      },
+    };
+    const variantCard = createCardVariant(CONG_TOAN_Y_BLUEPRINT, {
+      id: 'cong_toan_y_form2',
+      title: 'Kiếm Khách · Form 2',
+      overrideSkills: { E: customE },
+    });
+
+    expect(variantCard.card.characterGroup).toBe('cong_toan_y');
+    expect(variantCard.card.defaultImagePath).toBe('/cards/cong_toan_y_form2.png');
+    expect(variantCard.passive?.id).toBe('kiem_trong_tam');
+
+    const { forms, defaultFormId } = resolveBlueprintForms(variantCard);
+    const slots = forms[defaultFormId].skillSlots;
+    expect(slots.find((s) => s.key === 'E')?.skill.name).toBe('Kiếm Khí Hộ Thể');
+    expect(slots.find((s) => s.key === 'R')?.skill.name).toBe('Toàn Ý Chém!');
   });
 });

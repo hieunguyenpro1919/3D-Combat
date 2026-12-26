@@ -5,7 +5,7 @@ export class ThirdPersonCamera {
   public readonly camera: THREE.PerspectiveCamera;
   public yaw = 0;
   public pitch = 0.24;
-  public sensitivity = 0.0022;
+  public sensitivity = 0.0028;
 
   private readonly currentPivot = new THREE.Vector3();
   private readonly desiredPos = new THREE.Vector3();

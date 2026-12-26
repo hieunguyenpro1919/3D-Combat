@@ -1,4 +1,4 @@
-export type BufferedAction = 'basic' | 'dash' | 'parry' | 'Q' | 'E' | 'F' | 'R' | 'jump';
+export type BufferedAction = 'basic' | 'dash' | 'parry' | 'Q' | 'E' | 'F' | 'R' | 'C' | 'V' | 'jump';
 
 export class InputManager {
   private readonly canvas: HTMLCanvasElement;
@@ -94,6 +94,12 @@ export class InputManager {
         break;
       case 'KeyR':
         this.bufferAction('R');
+        break;
+      case 'KeyC':
+        this.bufferAction('C');
+        break;
+      case 'KeyV':
+        this.bufferAction('V');
         break;
     }
   }

@@ -5,13 +5,18 @@ import { WeaponTrail } from '@/vfx/WeaponTrail';
 import type { CapsuleBody } from '@/physics/CollisionTypes';
 import { resolveCharacterMovement } from '@/physics/SpatialSolver';
 import { SkillRunner } from './SkillRunner';
-import type {
-  ActiveSkillSlot,
-  CharacterBlueprint,
-  CombatWorldAPI,
-  DamagePayload,
-  HitReport,
-  SkillExecutionContext,
+import {
+  resolveBlueprintForms,
+  type CharacterBlueprint,
+  type CharacterForm,
+  type CombatWorldAPI,
+  type DamagePayload,
+  type FighterStats,
+  type HitReport,
+  type SkillDefinition,
+  type SkillExecutionContext,
+  type SkillKeyCode,
+  type SkillSlotEntry,
 } from './CombatTypes';
 
 export type FighterState =
@@ -26,15 +31,22 @@ export type FighterState =
   | 'STAGGERED'
   | 'DEAD';
 
-export const PERFECT_PARRY_WINDOW = 0.22;
-export const DASH_STAMINA_COST = 24;
+export const PERFECT_PARRY_WINDOW = 0.30;
+export const DASH_STAMINA_COST = 18;
 export const DASH_DURATION = 0.28;
-export const DASH_IFRAMES = 0.24;
+export const DASH_IFRAMES = 0.32;
 export const STAGGER_DURATION = 1.85;
+
+const ALL_SKILL_KEYS: readonly SkillKeyCode[] = ['Q', 'E', 'F', 'R', 'C', 'V'];
 
 export class Fighter {
   public readonly id: string;
   public readonly blueprint: CharacterBlueprint;
+  public readonly forms: Record<string, CharacterForm>;
+  public readonly defaultFormId: string;
+  public activeFormId: string;
+  public activeForm: CharacterForm;
+
   public readonly body: CapsuleBody;
   public readonly skillRunner = new SkillRunner();
 
@@ -46,17 +58,22 @@ export class Fighter {
   public state: FighterState = 'IDLE';
   public facingYaw = 0; // 0 faces -Z
 
-  // Resources
+  // Core Resources
   public hp: number;
   public stamina: number;
   public poise: number;
   public ultGauge = 0; // 0..100
 
-  public readonly cooldowns: Record<ActiveSkillSlot, number> = {
+  /** Generic per-character passive/mechanic resource store (e.g. swordIntent, stacks, rage) */
+  public readonly resources = new Map<string, number>();
+
+  public readonly cooldowns: Record<SkillKeyCode, number> = {
     Q: 0,
     E: 0,
     F: 0,
     R: 0,
+    C: 0,
+    V: 0,
   };
 
   // Timers & Status
@@ -78,28 +95,39 @@ export class Fighter {
   private aegisCounterCallback: ((attacker: Fighter) => void) | null = null;
 
   public fastCooldowns = false; // For Training Room mode
+  public damageScale = 1.0; // Difficulty tuning multiplier
 
   constructor(id: string, blueprint: CharacterBlueprint, scene: THREE.Scene | null = null) {
     this.id = id;
     this.blueprint = blueprint;
+    const resolved = resolveBlueprintForms(blueprint);
+    this.forms = resolved.forms;
+    this.defaultFormId = resolved.defaultFormId;
+    this.activeFormId = resolved.defaultFormId;
+    this.activeForm = this.forms[this.activeFormId];
 
+    const stats = this.stats;
     this.body = {
       position: new THREE.Vector3(),
       velocity: new THREE.Vector3(),
-      radius: blueprint.stats.radius,
-      height: blueprint.stats.height,
+      radius: stats.radius,
+      height: stats.height,
       onGround: true,
     };
 
-    this.hp = blueprint.stats.maxHp;
-    this.stamina = blueprint.stats.maxStamina;
-    this.poise = blueprint.stats.maxPoise;
+    this.hp = stats.maxHp;
+    this.stamina = stats.maxStamina;
+    this.poise = stats.maxPoise;
 
     if (scene) {
-      this.rig = new ProceduralRig(blueprint.visual);
+      this.rig = new ProceduralRig({
+        ...blueprint.visual,
+        equipmentStyle: this.activeForm.equipmentStyle,
+        accentColor: this.activeForm.accentHex,
+      });
       this.animator = new PoseAnimator(this.rig, blueprint.id);
-      this.trailR = new WeaponTrail(blueprint.visual.accentColor);
-      this.trailL = blueprint.id === 'phantom' ? new WeaponTrail(blueprint.visual.accentColor) : null;
+      this.trailR = new WeaponTrail(this.activeForm.accentHex);
+      this.trailL = this.activeForm.equipmentStyle === 'phantom' ? new WeaponTrail(this.activeForm.accentHex) : null;
       scene.add(this.rig.root);
       scene.add(this.trailR.mesh);
       if (this.trailL) scene.add(this.trailL.mesh);
@@ -109,6 +137,12 @@ export class Fighter {
       this.trailR = null;
       this.trailL = null;
     }
+
+    this.activeForm.passive?.onReset?.(this);
+  }
+
+  public get stats(): FighterStats {
+    return this.activeForm.stats;
   }
 
   public get isAlive(): boolean {
@@ -127,19 +161,66 @@ export class Fighter {
     );
   }
 
+  public getResource(key: string, defaultValue = 0): number {
+    return this.resources.get(key) ?? defaultValue;
+  }
+
+  public setResource(key: string, value: number): void {
+    this.resources.set(key, value);
+  }
+
+  public getSkillSlot(key: SkillKeyCode): SkillSlotEntry | undefined {
+    return this.activeForm.skillSlots.find((s) => s.key === key);
+  }
+
+  /** Dynamically transforms the fighter into another Form declared in blueprint.forms */
+  public switchForm(formId: string, world?: CombatWorldAPI): boolean {
+    const next = this.forms[formId];
+    if (!next || formId === this.activeFormId) return false;
+
+    const hpRatio = this.stats.maxHp > 0 ? this.hp / this.stats.maxHp : 1;
+    this.activeFormId = formId;
+    this.activeForm = next;
+
+    this.hp = Math.max(1, Math.round(next.stats.maxHp * hpRatio));
+    this.stamina = Math.min(next.stats.maxStamina, this.stamina);
+    this.poise = Math.min(next.stats.maxPoise, this.poise);
+    this.body.radius = next.stats.radius;
+    this.body.height = next.stats.height;
+    this.basicComboIndex = 0;
+
+    this.rig?.equipLoadout(next.equipmentStyle, next.accentHex);
+    next.passive?.onReset?.(this);
+
+    if (world) {
+      world.vfx?.spawnShockwave(this.body.position, next.accentHex, 4.2, 0.45);
+      world.vfx?.spawnBurst(this.centerWorldPos, next.accentHex, 24, 8.5, 1.1);
+      world.spawnFloatingText(this.centerWorldPos, next.name.toUpperCase(), '#fbbf24');
+    }
+    return true;
+  }
+
   public resetForRound(spawnPos: THREE.Vector3, facingYaw: number): void {
+    if (this.activeFormId !== this.defaultFormId) {
+      this.activeFormId = this.defaultFormId;
+      this.activeForm = this.forms[this.defaultFormId];
+      this.rig?.equipLoadout(this.activeForm.equipmentStyle, this.activeForm.accentHex);
+    }
+
     this.body.position.copy(spawnPos);
     this.body.velocity.set(0, 0, 0);
+    this.body.radius = this.stats.radius;
+    this.body.height = this.stats.height;
     this.body.onGround = true;
     this.facingYaw = facingYaw;
 
-    this.hp = this.blueprint.stats.maxHp;
-    this.stamina = this.blueprint.stats.maxStamina;
-    this.poise = this.blueprint.stats.maxPoise;
-    this.cooldowns.Q = 0;
-    this.cooldowns.E = 0;
-    this.cooldowns.F = 0;
-    this.cooldowns.R = 0;
+    this.hp = this.stats.maxHp;
+    this.stamina = this.stats.maxStamina;
+    this.poise = this.stats.maxPoise;
+    for (const key of ALL_SKILL_KEYS) {
+      this.cooldowns[key] = 0;
+    }
+    this.resources.clear();
 
     this.state = 'IDLE';
     this.stateTimer = 0;
@@ -153,6 +234,7 @@ export class Fighter {
     this.skillRunner.cancel();
     this.trailR?.clear();
     this.trailL?.clear();
+    this.activeForm.passive?.onReset?.(this);
     this.syncRigTransform();
   }
 
@@ -207,7 +289,7 @@ export class Fighter {
 
     const len = Math.hypot(moveDirXZ.x, moveDirXZ.z);
     const speedMult = (this.state === 'BLOCK' ? 0.35 : 1.0) * this.slowFactor;
-    const maxSpeed = this.blueprint.stats.moveSpeed * speedMult;
+    const maxSpeed = this.stats.moveSpeed * speedMult;
 
     if (len > 0.05) {
       const nx = moveDirXZ.x / len;
@@ -256,7 +338,7 @@ export class Fighter {
     this.invulnTimer = Math.max(this.invulnTimer, DASH_IFRAMES);
 
     world.audio?.playDash();
-    world.vfx?.spawnAfterimage(this.body.position, this.facingYaw, this.blueprint.visual.accentColor, 0.28);
+    world.vfx?.spawnAfterimage(this.body.position, this.facingYaw, this.activeForm.accentHex, 0.28);
     return true;
   }
 
@@ -274,7 +356,14 @@ export class Fighter {
 
   public tryBasicAttack(aimDir: THREE.Vector3, aimPoint: THREE.Vector3, world: CombatWorldAPI): boolean {
     if (!this.isAlive || !this.canCancelIntoAction()) return false;
-    const combo = this.blueprint.basicCombo;
+
+    const override = this.activeForm.passive?.getBasicAttackOverride?.(this, aimDir, aimPoint);
+    if (override) {
+      return this.executeSkill(override, aimDir, aimPoint, world);
+    }
+
+    const combo = this.activeForm.basicCombo;
+    if (combo.length === 0) return false;
     const skill = combo[this.basicComboIndex % combo.length];
     this.basicComboIndex = (this.basicComboIndex + 1) % combo.length;
     this.comboResetTimer = skill.totalDuration + 0.55;
@@ -283,25 +372,30 @@ export class Fighter {
   }
 
   public tryCastSkill(
-    slot: ActiveSkillSlot,
+    slot: SkillKeyCode,
     aimDir: THREE.Vector3,
     aimPoint: THREE.Vector3,
     world: CombatWorldAPI,
   ): boolean {
     if (!this.isAlive || !this.canCancelIntoAction()) return false;
+    const entry = this.getSkillSlot(slot);
+    if (!entry) return false;
     if (this.cooldowns[slot] > 0) return false;
-    if (slot === 'R' && this.ultGauge < 100) return false;
 
-    const skill = this.blueprint.skills[slot];
-    if (slot === 'R') {
+    if (entry.canCast) {
+      if (!entry.canCast(this, world)) return false;
+    } else if (entry.requiresFullUltGauge ?? entry.isUltimate) {
+      if (this.ultGauge < 100) return false;
       this.ultGauge = 0;
     }
+
+    const skill = entry.skill;
     this.cooldowns[slot] = this.fastCooldowns ? Math.min(1.0, skill.cooldown * 0.2) : skill.cooldown;
     return this.executeSkill(skill, aimDir, aimPoint, world);
   }
 
   private executeSkill(
-    skill: CharacterBlueprint['basicCombo'][number],
+    skill: SkillDefinition,
     aimDir: THREE.Vector3,
     aimPoint: THREE.Vector3,
     world: CombatWorldAPI,
@@ -326,19 +420,35 @@ export class Fighter {
     return true;
   }
 
-  public receiveHit(payload: DamagePayload, attacker: Fighter, world: CombatWorldAPI): HitReport {
+  public receiveHit(rawPayload: DamagePayload, attacker: Fighter, world: CombatWorldAPI): HitReport {
     if (!this.isAlive) {
       return { outcome: 'EVADED', finalDamage: 0, staggerTriggered: false, markDetonated: false };
     }
 
+    // 0. Passive pre-hit modification hooks
+    let payload = attacker.activeForm.passive?.onModifyOutgoingHit
+      ? attacker.activeForm.passive.onModifyOutgoingHit(attacker, this, rawPayload, world)
+      : rawPayload;
+    if (this.activeForm.passive?.onModifyIncomingHit) {
+      payload = this.activeForm.passive.onModifyIncomingHit(this, attacker, payload, world);
+    }
+
+    const bypassImmunity = Boolean(payload.ignoreInvulnerable);
+    const bypassCounter = bypassImmunity || Boolean(payload.ignoreCounter);
+    const bypassBlock = bypassImmunity || Boolean(payload.unblockable || payload.ignoreBlock);
+    const bypassParry = bypassImmunity || Boolean(payload.unblockable || payload.ignoreParry);
+
     // 1. I-frames (Dash / Ultimate invulnerability)
-    if (this.invulnTimer > 0) {
+    if (this.invulnTimer > 0 && !bypassImmunity) {
       world.spawnFloatingText(this.centerWorldPos, 'EVADE', '#38bdf8');
-      return { outcome: 'EVADED', finalDamage: 0, staggerTriggered: false, markDetonated: false };
+      const report: HitReport = { outcome: 'EVADED', finalDamage: 0, staggerTriggered: false, markDetonated: false };
+      attacker.activeForm.passive?.onAfterDealHit?.(attacker, this, report, world);
+      this.activeForm.passive?.onAfterReceiveHit?.(this, attacker, report, world);
+      return report;
     }
 
     // 2. Vanguard Aegis Counter active window
-    if (this.aegisCounterTimer > 0 && this.aegisCounterCallback) {
+    if (this.aegisCounterTimer > 0 && this.aegisCounterCallback && !bypassCounter) {
       const cb = this.aegisCounterCallback;
       this.aegisCounterTimer = 0;
       this.aegisCounterCallback = null;
@@ -348,11 +458,14 @@ export class Fighter {
       world.addCameraShake(0.32, 0.25);
       world.spawnFloatingText(this.centerWorldPos, 'AEGIS COUNTER!', '#fbbf24');
       cb(attacker);
-      return { outcome: 'COUNTERED', finalDamage: 0, staggerTriggered: false, markDetonated: false };
+      const report: HitReport = { outcome: 'COUNTERED', finalDamage: 0, staggerTriggered: false, markDetonated: false };
+      attacker.activeForm.passive?.onAfterDealHit?.(attacker, this, report, world);
+      this.activeForm.passive?.onAfterReceiveHit?.(this, attacker, report, world);
+      return report;
     }
 
-    // 3. Block & Perfect Parry (requires facing roughly toward attacker)
-    if (this.state === 'BLOCK' && !payload.unblockable) {
+    // 3. Block & Perfect Parry
+    if (this.state === 'BLOCK' && (!bypassBlock || !bypassParry)) {
       const toAttacker = new THREE.Vector3(
         attacker.body.position.x - this.body.position.x,
         0,
@@ -361,12 +474,12 @@ export class Fighter {
       const facingDot = this.forwardVector.dot(toAttacker);
 
       if (facingDot > -0.15) {
-        if (this.blockElapsed <= PERFECT_PARRY_WINDOW) {
-          // PERFECT PARRY!
+        if (this.blockElapsed <= PERFECT_PARRY_WINDOW && !bypassParry) {
           this.state = 'PARRY_FLASH';
           this.stateTimer = 0.2;
-          this.stamina = Math.min(this.blueprint.stats.maxStamina, this.stamina + 25);
-          this.ultGauge = Math.min(100, this.ultGauge + 22);
+          this.hp = Math.min(this.stats.maxHp, this.hp + 65);
+          this.stamina = Math.min(this.stats.maxStamina, this.stamina + 30);
+          this.ultGauge = Math.min(100, this.ultGauge + 24);
 
           world.audio?.playParry();
           world.triggerHitstop(0.095);
@@ -375,38 +488,49 @@ export class Fighter {
           world.vfx?.spawnShockwave(this.body.position, 0xfbbf24, 3.2, 0.3);
           world.spawnFloatingText(this.centerWorldPos, 'PERFECT PARRY!', '#fbbf24');
 
-          // Heavy Poise punishment on attacker
           attacker.applyParryPunish(52, this, world);
-          return { outcome: 'PARRIED', finalDamage: 0, staggerTriggered: false, markDetonated: false };
+          const report: HitReport = { outcome: 'PARRIED', finalDamage: 0, staggerTriggered: false, markDetonated: false };
+          attacker.activeForm.passive?.onAfterDealHit?.(attacker, this, report, world);
+          this.activeForm.passive?.onAfterReceiveHit?.(this, attacker, report, world);
+          return report;
         }
 
-        // Standard Block
-        const stamCost = 14 + payload.poiseDamage * 0.45;
-        this.stamina = Math.max(0, this.stamina - stamCost);
-        this.staminaRegenDelay = 0.9;
-        const chipDmg = Math.round(payload.damage * 0.22);
-        this.hp = Math.max(0, this.hp - chipDmg);
-        this.body.velocity.addScaledVector(payload.knockback, 0.35);
+        if (!bypassBlock) {
+          const stamCost = 14 + payload.poiseDamage * 0.45;
+          this.stamina = Math.max(0, this.stamina - stamCost);
+          this.staminaRegenDelay = 0.9;
+          const chipDmg = Math.round(payload.damage * attacker.damageScale * 0.22);
+          this.hp = Math.max(0, this.hp - chipDmg);
+          this.body.velocity.addScaledVector(payload.knockback, 0.35);
 
-        world.audio?.playBlock();
-        world.vfx?.spawnBurst(this.centerWorldPos, 0x38bdf8, 10, 6, 0.8);
-        world.spawnFloatingText(this.centerWorldPos, `BLOCK -${chipDmg}`, '#93c5fd');
+          world.audio?.playBlock();
+          world.vfx?.spawnBurst(this.centerWorldPos, 0x38bdf8, 10, 6, 0.8);
+          world.spawnFloatingText(this.centerWorldPos, `BLOCK -${chipDmg}`, '#93c5fd');
 
-        let guardBroken = false;
-        if (this.stamina <= 0) {
-          this.triggerStagger(world);
-          guardBroken = true;
+          let guardBroken = false;
+          if (this.stamina <= 0) {
+            this.triggerStagger(world);
+            guardBroken = true;
+          }
+          if (this.hp <= 0) {
+            this.die(world);
+          }
+          const report: HitReport = { outcome: 'BLOCKED', finalDamage: chipDmg, staggerTriggered: guardBroken, markDetonated: false };
+          attacker.activeForm.passive?.onAfterDealHit?.(attacker, this, report, world);
+          this.activeForm.passive?.onAfterReceiveHit?.(this, attacker, report, world);
+          return report;
         }
-        if (this.hp <= 0) {
-          this.die(world);
-        }
-        return { outcome: 'BLOCKED', finalDamage: chipDmg, staggerTriggered: guardBroken, markDetonated: false };
       }
     }
 
-    // 4. Clean Hit Resolution
-    let totalDamage = payload.damage;
+    // 4. Clean Hit Resolution (Crit + True Damage + Shadow Mark)
+    const isTrueDamage = payload.damageType === 'true';
+    const isCrit = Boolean(payload.isCrit);
+    const critMult = isCrit ? (payload.critMultiplier ?? 1.5) : 1.0;
+
+    let totalDamage = Math.round(payload.damage * critMult * attacker.damageScale);
     let markDetonated = false;
+
     if (payload.consumeShadowMarkBonus && this.shadowMarkTimer > 0) {
       totalDamage += payload.consumeShadowMarkBonus;
       this.shadowMarkTimer = 0;
@@ -419,8 +543,8 @@ export class Fighter {
       this.shadowMarkTimer = 6.0;
     }
 
-    // Staggered targets take 30% bonus damage!
-    if (this.state === 'STAGGERED') {
+    // Staggered targets take 30% bonus damage (unless already pure true damage scaling)
+    if (this.state === 'STAGGERED' && !isTrueDamage) {
       totalDamage = Math.round(totalDamage * 1.3);
     }
 
@@ -429,25 +553,44 @@ export class Fighter {
     this.ultGauge = Math.min(100, this.ultGauge + payload.ultGainOnHit * 0.35);
 
     this.rig?.triggerHitFlash();
-    world.audio?.playHit(Boolean(payload.heavy || markDetonated));
+    world.audio?.playHit(Boolean(payload.heavy || markDetonated || isTrueDamage || isCrit));
     world.vfx?.spawnBurst(
       this.centerWorldPos,
-      payload.colorHex ?? attacker.blueprint.visual.accentColor,
-      payload.heavy ? 18 : 11,
-      payload.heavy ? 8.5 : 5.5,
-      payload.heavy ? 1.1 : 0.8,
+      payload.colorHex ?? attacker.activeForm.accentHex,
+      payload.heavy || isTrueDamage ? 22 : 11,
+      payload.heavy || isTrueDamage ? 9.5 : 5.5,
+      payload.heavy || isTrueDamage ? 1.2 : 0.8,
     );
-    world.triggerHitstop(payload.hitstop ?? (payload.heavy ? 0.065 : 0.032));
-    world.addCameraShake(payload.heavy ? 0.24 : 0.11, payload.heavy ? 0.2 : 0.11);
-    world.spawnFloatingText(
-      this.centerWorldPos,
-      `${totalDamage}`,
-      payload.heavy || markDetonated ? '#fbbf24' : '#f8fafc',
-    );
+    world.triggerHitstop(payload.hitstop ?? (payload.heavy || isTrueDamage ? 0.068 : 0.032));
+    world.addCameraShake(payload.heavy || isTrueDamage ? 0.28 : 0.11, payload.heavy || isTrueDamage ? 0.22 : 0.11);
+
+    const dmgLabel = payload.customTag
+      ? `${payload.customTag} ${totalDamage}`
+      : isTrueDamage
+        ? `TRUE ${totalDamage}!`
+        : isCrit
+          ? `CRIT ${totalDamage}!`
+          : `${totalDamage}`;
+    const dmgColor = isTrueDamage
+      ? '#fef08a'
+      : isCrit || payload.heavy || markDetonated
+        ? '#fbbf24'
+        : '#f8fafc';
+    world.spawnFloatingText(this.centerWorldPos, dmgLabel, dmgColor);
 
     if (this.hp <= 0) {
       this.die(world);
-      return { outcome: 'HIT', finalDamage: totalDamage, staggerTriggered: false, markDetonated };
+      const report: HitReport = {
+        outcome: 'HIT',
+        finalDamage: totalDamage,
+        staggerTriggered: false,
+        markDetonated,
+        wasCrit: isCrit,
+        wasTrueDamage: isTrueDamage,
+      };
+      attacker.activeForm.passive?.onAfterDealHit?.(attacker, this, report, world);
+      this.activeForm.passive?.onAfterReceiveHit?.(this, attacker, report, world);
+      return report;
     }
 
     // Poise, Hard Stun & Hitstun check
@@ -464,7 +607,7 @@ export class Fighter {
       this.stateTimer = Math.max(this.stateTimer, payload.stunDuration);
       staggerTriggered = true;
       world.audio?.playStagger();
-      world.vfx?.spawnShockwave(this.body.position, 0x38bdf8, 2.8, 0.35);
+      world.vfx?.spawnShockwave(this.body.position, payload.colorHex ?? 0x38bdf8, 2.8, 0.35);
       world.spawnFloatingText(this.centerWorldPos.clone().add(new THREE.Vector3(0, 0.45, 0)), 'STUNNED!', '#38bdf8');
     } else if (!hasSuperArmor && this.state !== 'STAGGERED' && payload.hitstun > 0) {
       this.skillRunner.cancel();
@@ -472,13 +615,23 @@ export class Fighter {
       this.stateTimer = payload.hitstun;
     }
 
-    const kbScale = hasSuperArmor ? 0.25 : 1.0;
+    const kbScale = hasSuperArmor && !isTrueDamage ? 0.25 : 1.0;
     this.body.velocity.addScaledVector(payload.knockback, kbScale);
     if (payload.knockback.y > 0.5) {
       this.body.onGround = false;
     }
 
-    return { outcome: 'HIT', finalDamage: totalDamage, staggerTriggered, markDetonated };
+    const report: HitReport = {
+      outcome: 'HIT',
+      finalDamage: totalDamage,
+      staggerTriggered,
+      markDetonated,
+      wasCrit: isCrit,
+      wasTrueDamage: isTrueDamage,
+    };
+    attacker.activeForm.passive?.onAfterDealHit?.(attacker, this, report, world);
+    this.activeForm.passive?.onAfterReceiveHit?.(this, attacker, report, world);
+    return report;
   }
 
   public applyParryPunish(poiseDmg: number, parrier: Fighter, world: CombatWorldAPI): void {
@@ -508,13 +661,12 @@ export class Fighter {
     this.hp = 0;
     this.skillRunner.cancel();
     this.state = 'DEAD';
-    world.vfx?.spawnBurst(this.centerWorldPos, this.blueprint.visual.accentColor, 32, 9, 1.3);
+    world.vfx?.spawnBurst(this.centerWorldPos, this.activeForm.accentHex, 32, 9, 1.3);
   }
 
   public fixedUpdate(dt: number, world: CombatWorldAPI): void {
-    // Cooldowns & timers
     const cdRate = this.fastCooldowns ? 3.5 : 1.0;
-    for (const slot of ['Q', 'E', 'F', 'R'] as const) {
+    for (const slot of ALL_SKILL_KEYS) {
       if (this.cooldowns[slot] > 0) {
         this.cooldowns[slot] = Math.max(0, this.cooldowns[slot] - dt * cdRate);
       }
@@ -535,22 +687,25 @@ export class Fighter {
       if (this.comboResetTimer <= 0) this.basicComboIndex = 0;
     }
 
-    // Stamina & Poise regen
     if (this.staminaRegenDelay > 0) {
       this.staminaRegenDelay -= dt;
     } else if (this.state !== 'BLOCK' && this.state !== 'DASH' && this.isAlive) {
-      this.stamina = Math.min(this.blueprint.stats.maxStamina, this.stamina + this.blueprint.stats.staminaRegen * dt);
+      this.stamina = Math.min(this.stats.maxStamina, this.stamina + this.stats.staminaRegen * dt);
     }
 
     if (this.state !== 'STAGGERED' && this.state !== 'HITSTUN' && this.isAlive) {
-      this.poise = Math.min(this.blueprint.stats.maxPoise, this.poise + this.blueprint.stats.poiseRegen * dt);
+      this.poise = Math.min(this.stats.maxPoise, this.poise + this.stats.poiseRegen * dt);
     }
 
-    // State updates
+    // Tick custom character PassiveModule
+    if (this.isAlive) {
+      this.activeForm.passive?.onUpdate?.(this, dt, world);
+    }
+
     switch (this.state) {
       case 'DASH': {
-        this.body.velocity.x = this.dashDir.x * this.blueprint.stats.dashSpeed;
-        this.body.velocity.z = this.dashDir.z * this.blueprint.stats.dashSpeed;
+        this.body.velocity.x = this.dashDir.x * this.stats.dashSpeed;
+        this.body.velocity.z = this.dashDir.z * this.stats.dashSpeed;
         this.stateTimer -= dt;
         if (this.stateTimer <= 0) {
           this.state = this.body.onGround ? 'IDLE' : 'JUMP';
@@ -581,7 +736,7 @@ export class Fighter {
         this.body.velocity.z *= Math.exp(-10 * dt);
         this.stateTimer -= dt;
         if (this.stateTimer <= 0) {
-          this.poise = this.blueprint.stats.maxPoise;
+          this.poise = this.stats.maxPoise;
           this.state = 'IDLE';
         }
         break;
@@ -592,7 +747,6 @@ export class Fighter {
         if (res.rootMotion) {
           this.body.position.add(res.rootMotion);
         }
-        // Damping residual slide during attacks
         this.body.velocity.x *= Math.exp(-10 * dt);
         this.body.velocity.z *= Math.exp(-10 * dt);
         if (res.finished) {
@@ -629,19 +783,16 @@ export class Fighter {
     this.animator.update(dt, animState, horizSpeed, skillTrack, this.skillRunner.elapsed);
     this.rig.updateVisualEffects(dt, horizSpeed);
 
-    // Toggle Vanguard Aegis shield & Phantom Shadow Mark ring
     if (this.rig.aegisShieldMesh) {
       this.rig.aegisShieldMesh.visible = this.state === 'BLOCK' || this.aegisCounterTimer > 0;
     }
     this.rig.markIndicatorRing.visible = this.shadowMarkTimer > 0;
 
-    // Super Armor / Aegis glow
     const armorActive =
       this.aegisCounterTimer > 0 ||
       (this.state === 'SKILL_CAST' && Boolean(this.skillRunner.currentSkill?.poiseArmor));
     this.rig.setSuperArmorGlow(armorActive, this.aegisCounterTimer > 0 ? 0xfbbf24 : undefined);
 
-    // Update Weapon Trails
     const trailMode =
       this.state === 'SKILL_CAST' && this.skillRunner.isInActiveFrames
         ? (this.skillRunner.currentSkill?.enableTrail ?? 'R')

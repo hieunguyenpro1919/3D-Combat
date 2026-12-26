@@ -132,3 +132,40 @@ export function createShockwaveRingMaterial(colorHex: number): THREE.ShaderMater
   });
 }
 
+export function createHologramCardMaterial(
+  texture: THREE.Texture,
+  accentHex: number,
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: texture },
+      uAccent: { value: new THREE.Color(accentHex) },
+      uTime: { value: 0.0 },
+      uUltFlash: { value: 0.0 },
+      uOpacity: { value: 0.94 },
+    },
+    vertexShader: SHARED_VERT,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap;
+      uniform vec3 uAccent;
+      uniform float uTime;
+      uniform float uUltFlash;
+      uniform float uOpacity;
+      varying vec2 vUv;
+
+      void main() {
+        vec4 tex = texture2D(uMap, vUv);
+        float scan = 0.92 + 0.08 * sin(vUv.y * 165.0 - uTime * 5.5);
+        float bx = smoothstep(0.0, 0.032, vUv.x) * smoothstep(1.0, 0.968, vUv.x);
+        float by = smoothstep(0.0, 0.022, vUv.y) * smoothstep(1.0, 0.978, vUv.y);
+        float edge = 1.0 - (bx * by);
+        vec3 col = tex.rgb * scan + uAccent * (edge * 1.35 + uUltFlash * 0.95);
+        gl_FragColor = vec4(col, uOpacity * (0.9 + 0.1 * edge));
+      }
+    `,
+    transparent: true,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+}
+

@@ -352,6 +352,7 @@ const skillR: SkillDefinition = {
       execute: ({ caster, world }) => {
         world.audio?.playCast(240, 740);
         world.triggerUltCinematic(0.5);
+        world.triggerUltCardEffect(caster);
         world.vfx?.spawnChargeAura(caster.centerWorldPos, GOLD, 20, 2.8);
         world.vfx?.spawnTelegraphGlint(caster.centerWorldPos.clone().add(new THREE.Vector3(0, 1.0, 0)), 'unblockable');
         const landing = caster.body.position.clone().addScaledVector(caster.forwardVector, 3.6);
@@ -394,6 +395,18 @@ export const VANGUARD_BLUEPRINT: CharacterBlueprint = {
   name: 'Vanguard',
   title: 'Kiếm Sĩ Cận Chiến / Phản Đòn',
   accentCss: '#38bdf8',
+  card: {
+    id: 'vanguard',
+    name: 'Vanguard',
+    epithet: 'Kiếm Thánh Phản Chấn',
+    roleTag: 'ĐẤU SĨ',
+    loreQuote: 'Một nhát chém phá tan mọi tốc độ, một tấm khiên nghiền nát kẻ liều lĩnh.',
+    defaultImagePath: '/cards/vanguard.png',
+    accentHex: CYAN,
+    accentCss: '#38bdf8',
+    secondaryHex: GOLD,
+    equipmentStyle: 'vanguard',
+  },
   visual: {
     id: 'vanguard',
     primaryColor: 0x334155,

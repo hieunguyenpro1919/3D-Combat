@@ -81,17 +81,17 @@ export class PlayerController {
       player.tryJump();
     }
 
-    if (input.consumeBuffered('R')) {
-      if (player.tryCastSkill('R', aimDir, aimPoint, world)) return;
+    // Dynamic skill slots declared by the character's current Form (Ultimates checked first)
+    const slots = player.activeForm.skillSlots;
+    for (const entry of slots) {
+      if (entry.isUltimate && input.consumeBuffered(entry.key)) {
+        if (player.tryCastSkill(entry.key, aimDir, aimPoint, world)) return;
+      }
     }
-    if (input.consumeBuffered('Q')) {
-      if (player.tryCastSkill('Q', aimDir, aimPoint, world)) return;
-    }
-    if (input.consumeBuffered('E')) {
-      if (player.tryCastSkill('E', aimDir, aimPoint, world)) return;
-    }
-    if (input.consumeBuffered('F')) {
-      if (player.tryCastSkill('F', aimDir, aimPoint, world)) return;
+    for (const entry of slots) {
+      if (!entry.isUltimate && input.consumeBuffered(entry.key)) {
+        if (player.tryCastSkill(entry.key, aimDir, aimPoint, world)) return;
+      }
     }
     if (input.consumeBuffered('basic')) {
       if (player.tryBasicAttack(aimDir, aimPoint, world)) return;
@@ -120,8 +120,26 @@ export class PlayerController {
     const aimPoint = cam.getAimGroundPoint(player.body.position, 24, world.arenaRadius);
     const { origin, direction } = cam.getAimRay();
     const distantTarget = origin.clone().addScaledVector(direction, 26);
-    const aimDir = new THREE.Vector3().subVectors(distantTarget, player.centerWorldPos).normalize();
-    return { aimDir, aimPoint };
+    const rawAimDir = new THREE.Vector3().subVectors(distantTarget, player.centerWorldPos).normalize();
+
+    // Soft Aim-Assist when free-aiming: gently snap toward opponent if within forward cone
+    if (enemy && enemy.isAlive) {
+      const toEnemy = new THREE.Vector3().subVectors(enemy.centerWorldPos, player.centerWorldPos);
+      const dist = toEnemy.length();
+      if (dist > 0.1 && dist < 24) {
+        const toEnemyDir = toEnemy.clone().divideScalar(dist);
+        const coneDeg = dist <= 5.8 ? 30 : 16;
+        const minDot = Math.cos(THREE.MathUtils.degToRad(coneDeg));
+        if (rawAimDir.dot(toEnemyDir) >= minDot) {
+          return {
+            aimDir: toEnemyDir,
+            aimPoint: enemy.body.position.clone(),
+          };
+        }
+      }
+    }
+
+    return { aimDir: rawAimDir, aimPoint };
   }
 }
 

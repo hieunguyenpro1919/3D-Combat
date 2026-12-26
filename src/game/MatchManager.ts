@@ -4,6 +4,8 @@ import { Renderer } from '@/core/Renderer';
 import { InputManager } from '@/core/InputManager';
 import { ThirdPersonCamera } from '@/core/ThirdPersonCamera';
 import { Arena } from '@/world/Arena';
+import { ArenaCardDisplay } from '@/world/ArenaCardDisplay';
+import { CardTextureManager } from '@/cards/CardTextureManager';
 import { VFXManager } from '@/vfx/VFXManager';
 import { SynthAudio } from '@/audio/SynthAudio';
 import { Fighter } from '@/combat/Fighter';
@@ -36,6 +38,8 @@ export class MatchManager implements CombatWorldAPI {
   private readonly input: InputManager;
   private readonly tpCam: ThirdPersonCamera;
   private readonly arena: Arena;
+  private readonly arenaCards: ArenaCardDisplay;
+  private readonly cardTextures: CardTextureManager;
   public readonly vfx: VFXManager;
   public readonly audio: SynthAudio;
   private readonly projectiles: ProjectileManager;
@@ -68,6 +72,10 @@ export class MatchManager implements CombatWorldAPI {
     this.arena = new Arena();
     this.renderer.scene.add(this.arena.group);
 
+    this.cardTextures = new CardTextureManager();
+    this.arenaCards = new ArenaCardDisplay();
+    this.renderer.scene.add(this.arenaCards.group);
+
     this.vfx = new VFXManager(this.renderer.scene);
     this.audio = new SynthAudio();
     this.projectiles = new ProjectileManager(this.renderer.scene);
@@ -81,6 +89,7 @@ export class MatchManager implements CombatWorldAPI {
     this.hud = new CombatHUD(uiRoot);
     this.lobbyUI = new LobbyUI(
       uiRoot,
+      this.cardTextures,
       (cfg) => this.startMatch(cfg),
       (arch) => this.setLobbyShowcase(arch),
     );
@@ -178,6 +187,18 @@ export class MatchManager implements CombatWorldAPI {
     this.tpCam.triggerUltCinematic(durationSec);
   }
 
+  public triggerUltCardEffect(caster: Fighter): void {
+    const tex = this.cardTextures.getCardTexture(caster.blueprint.card);
+    this.vfx.spawnUltCardProjection(
+      caster.body.position,
+      caster.facingYaw,
+      tex,
+      caster.blueprint.card.accentHex,
+      0.72,
+    );
+    this.arenaCards.triggerUltPulse(caster === this.player ? 'player' : 'enemy');
+  }
+
   public setArenaThemeColor(colorHex: number): void {
     this.arena.setThemeColor(colorHex);
   }
@@ -187,17 +208,25 @@ export class MatchManager implements CombatWorldAPI {
   }
 
   private setLobbyShowcase(arch: PlayableArchetypeId): void {
-    this.clearLobbyShowcase();
     const bp = getCharacterBlueprint(arch);
-    this.showcaseRig = new ProceduralRig(bp.visual);
-    this.showcaseRig.root.position.set(0, 0, 0);
-    this.showcaseYaw = Math.PI; // face toward camera at +Z
-    this.showcaseRig.root.rotation.y = this.showcaseYaw;
+    // Keep 1 persistent Automaton Chassis in the lobby and dynamically swap its Card Core & 7 Equipment Sockets!
+    if (!this.showcaseRig) {
+      this.showcaseRig = new ProceduralRig(bp.visual);
+      this.showcaseRig.root.position.set(0, 0, 0);
+      this.showcaseYaw = Math.PI;
+      this.showcaseRig.root.rotation.y = this.showcaseYaw;
+      this.renderer.scene.add(this.showcaseRig.root);
+    } else {
+      this.showcaseRig.equipLoadout(bp.card.equipmentStyle, bp.card.accentHex);
+    }
     this.showcaseAnimator = new PoseAnimator(this.showcaseRig, arch);
-    this.renderer.scene.add(this.showcaseRig.root);
-    this.arena.setThemeColor(bp.visual.accentColor);
-    this.vfx.spawnShockwave(new THREE.Vector3(0, 0, 0), bp.visual.accentColor, 3.2, 0.45);
-    this.vfx.spawnBurst(new THREE.Vector3(0, 1.0, 0), bp.visual.accentColor, 18, 6.0, 0.9);
+    this.arena.setThemeColor(bp.card.accentHex);
+
+    const cardTex = this.cardTextures.getCardTexture(bp.card);
+    this.arenaCards.setLobbyPreviewCard(cardTex, bp.card.accentHex);
+
+    this.vfx.spawnShockwave(new THREE.Vector3(0, 0, 0), bp.card.accentHex, 3.2, 0.45);
+    this.vfx.spawnBurst(new THREE.Vector3(0, 1.15, 0), bp.card.accentHex, 20, 6.5, 0.9);
   }
 
   private clearLobbyShowcase(): void {
@@ -219,8 +248,27 @@ export class MatchManager implements CombatWorldAPI {
     this.player = new Fighter('player', getCharacterBlueprint(cfg.playerArchetype), this.renderer.scene);
     this.enemy = new Fighter('enemy', getCharacterBlueprint(cfg.enemyArchetype), this.renderer.scene);
 
+    // Mount both Soul Cards onto the giant 3D Arena Hologram Billboards!
+    const pCard = this.player.blueprint.card;
+    const eCard = this.enemy.blueprint.card;
+    this.arenaCards.setMatchModeVisibility(true);
+    this.arenaCards.setCards(
+      this.cardTextures.getCardTexture(pCard),
+      pCard.accentHex,
+      this.cardTextures.getCardTexture(eCard),
+      eCard.accentHex,
+    );
+
     const isTraining = cfg.gameMode === 'training';
     this.player.fastCooldowns = isTraining;
+    this.enemy.damageScale =
+      cfg.gameMode === 'boss'
+        ? 1.0
+        : cfg.difficulty === 'normal'
+          ? 0.7
+          : cfg.difficulty === 'hard'
+            ? 0.95
+            : 1.08;
     this.aiController.mode =
       cfg.gameMode === 'boss' ? 'boss_warden' : isTraining ? 'dummy_idle' : cfg.difficulty;
 
@@ -229,7 +277,13 @@ export class MatchManager implements CombatWorldAPI {
     this.enemyWins = 0;
     this.stats = createEmptyMatchStats();
 
-    this.hud.mount(this.player, this.enemy, isTraining);
+    this.hud.mount(
+      this.player,
+      this.enemy,
+      isTraining,
+      this.cardTextures.getCardDataUrl(pCard),
+      this.cardTextures.getCardDataUrl(eCard),
+    );
     this.input.enabled = true;
     this.input.requestLock();
     this.audio.setBgmIntensity('combat');
@@ -246,7 +300,8 @@ export class MatchManager implements CombatWorldAPI {
 
     this.player.resetForRound(new THREE.Vector3(0, 0, 9.5), 0);
     this.enemy.resetForRound(new THREE.Vector3(0, 0, -9.5), Math.PI);
-    this.playerController.lockedOn = false;
+    // Auto-enable Lock-on by default so camera tracks opponent smoothly (Tab / MMB toggles freely)
+    this.playerController.lockedOn = this.config.gameMode !== 'training';
     this.tpCam.snapBehind(this.player.body.position, 0);
 
     if (this.config.gameMode === 'training') {
@@ -296,6 +351,15 @@ export class MatchManager implements CombatWorldAPI {
       const muted = this.audio.toggleMute();
       if (this.phase === 'FIGHTING') {
         this.hud.showBanner(muted ? 'AUDIO MUTED' : 'AUDIO ON', '', 0.8);
+      }
+      return;
+    }
+
+    if (e.code === 'BracketRight' || e.code === 'BracketLeft') {
+      const delta = e.code === 'BracketRight' ? 0.0005 : -0.0005;
+      this.tpCam.sensitivity = THREE.MathUtils.clamp(this.tpCam.sensitivity + delta, 0.001, 0.007);
+      if (this.phase === 'FIGHTING') {
+        this.hud.showBanner(`MOUSE SENS: ${(this.tpCam.sensitivity * 1000).toFixed(1)}`, '[ / ] để chỉnh', 0.8);
       }
       return;
     }
@@ -453,6 +517,7 @@ export class MatchManager implements CombatWorldAPI {
 
   private renderFrame(frameDt: number): void {
     this.arena.update(frameDt);
+    this.arenaCards.update(frameDt);
     this.vfx.update(frameDt);
 
     if (this.phase === 'LOBBY') {

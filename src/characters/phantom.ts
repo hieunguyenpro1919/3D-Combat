@@ -387,6 +387,7 @@ const skillR: SkillDefinition = {
       time: 0.03,
       execute: ({ caster, world }) => {
         world.triggerUltCinematic(0.45);
+        world.triggerUltCardEffect(caster);
         world.vfx?.spawnChargeAura(caster.centerWorldPos, CRIMSON, 18, 2.4);
         world.vfx?.spawnTelegraphGlint(caster.centerWorldPos.clone().add(new THREE.Vector3(0, 0.7, 0)), 'unblockable');
       },
@@ -466,6 +467,18 @@ export const PHANTOM_BLUEPRINT: CharacterBlueprint = {
   name: 'Phantom',
   title: 'Sát Thủ Song Đao / Tốc Độ',
   accentCss: '#fb7185',
+  card: {
+    id: 'phantom',
+    name: 'Phantom',
+    epithet: 'Bóng Ma Đoạt Mệnh',
+    roleTag: 'SÁT THỦ',
+    loreQuote: 'Khi ấn chú đỏ khắc lên lưng ngươi, phép thuật đã trở nên vô nghĩa.',
+    defaultImagePath: '/cards/phantom.png',
+    accentHex: CRIMSON,
+    accentCss: '#fb7185',
+    secondaryHex: DEEP_RED,
+    equipmentStyle: 'phantom',
+  },
   visual: {
     id: 'phantom',
     primaryColor: 0x271522,

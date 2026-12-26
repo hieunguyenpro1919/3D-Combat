@@ -1,16 +1,17 @@
 import * as THREE from 'three';
+import type { EquipmentStyle } from '@/cards/CardTypes';
 
-export type ArchetypeId = 'vanguard' | 'arcanist' | 'phantom' | 'boss_warden';
+export type ArchetypeId = string;
 
 export interface ArchetypeVisualStyle {
   id: ArchetypeId;
+  equipmentStyle?: EquipmentStyle;
   primaryColor: number;
   secondaryColor: number;
   accentColor: number;
   scale?: number;
 }
 
-/** Creates a beveled trapezoidal armor plate via ExtrudeGeometry */
 function createBeveledChestGeo(topW: number, botW: number, height: number, depth: number): THREE.ExtrudeGeometry {
   const shape = new THREE.Shape();
   shape.moveTo(-botW * 0.5, 0);
@@ -30,11 +31,14 @@ function createBeveledChestGeo(topW: number, botW: number, height: number, depth
   return geo;
 }
 
-/** Tapered stylized limb segment (hexagonal beveled prism) */
 function createLimbGeo(topR: number, botR: number, len: number): THREE.CylinderGeometry {
   return new THREE.CylinderGeometry(topR, botR, len, 6);
 }
 
+/**
+ * Unified 3D Automaton (Mecha) Chassis with a glowing chest Card Core Slot
+ * and 7 standardized Attachment Sockets dynamically swapped via equipLoadout().
+ */
 export class ProceduralRig {
   public readonly root = new THREE.Group();
   public readonly pelvis = new THREE.Group();
@@ -54,6 +58,15 @@ export class ProceduralRig {
   public readonly weaponMountR = new THREE.Group();
   public readonly weaponMountL = new THREE.Group();
 
+  // 7 Standardized Attachment Sockets
+  public readonly socketHead = new THREE.Group();
+  public readonly socketBack = new THREE.Group();
+  public readonly socketShoulderL = new THREE.Group();
+  public readonly socketShoulderR = new THREE.Group();
+  public readonly socketForearmL = new THREE.Group();
+  public readonly socketWeaponR = new THREE.Group();
+  public readonly socketWeaponL = new THREE.Group();
+
   public readonly weaponBaseR = new THREE.Object3D();
   public readonly weaponTipR = new THREE.Object3D();
   public readonly weaponBaseL = new THREE.Object3D();
@@ -62,65 +75,74 @@ export class ProceduralRig {
   public aegisShieldMesh: THREE.Mesh | null = null;
   public markIndicatorRing: THREE.Mesh;
 
-  private readonly bodyMaterials: THREE.MeshStandardMaterial[] = [];
-  private readonly glowMaterials: THREE.MeshStandardMaterial[] = [];
+  private readonly chassisArmorMat: THREE.MeshStandardMaterial;
+  private readonly chassisDarkMat: THREE.MeshStandardMaterial;
+  private readonly trimMat: THREE.MeshStandardMaterial;
+  private readonly glowMat: THREE.MeshStandardMaterial;
+  private readonly whiteCoreMat: THREE.MeshStandardMaterial;
+  private readonly bodyMaterials: THREE.MeshStandardMaterial[];
+
   private readonly floatingRunes: THREE.Object3D[] = [];
   private readonly clothSegments: THREE.Group[] = [];
   private hitFlashTimer = 0;
   private elapsed = 0;
-  private readonly accentHex: number;
+  private accentHex: number;
+  public currentEquipment: EquipmentStyle;
 
   constructor(style: ArchetypeVisualStyle) {
     this.accentHex = style.accentColor;
+    const initialEquip: EquipmentStyle =
+      style.equipmentStyle ??
+      (style.id === 'vanguard' || style.id === 'arcanist' || style.id === 'phantom' || style.id === 'boss_warden' || style.id === 'single_sword'
+        ? style.id
+        : 'single_sword');
+    this.currentEquipment = initialEquip;
 
     if (style.scale && style.scale !== 1) {
       this.root.scale.setScalar(style.scale);
     }
 
-    const armorMat = new THREE.MeshStandardMaterial({
-      color: style.primaryColor,
-      roughness: 0.32,
-      metalness: 0.72,
+    // Unified Automaton Mecha Chassis materials (clean titanium/graphite + glowing card-driven core)
+    this.chassisArmorMat = new THREE.MeshStandardMaterial({
+      color: style.id === 'boss_warden' ? 0x18181b : 0x263248,
+      roughness: 0.3,
+      metalness: 0.76,
     });
-    const darkMat = new THREE.MeshStandardMaterial({
-      color: style.secondaryColor,
-      roughness: 0.52,
-      metalness: 0.42,
+    this.chassisDarkMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      roughness: 0.5,
+      metalness: 0.45,
     });
-    const trimMat = new THREE.MeshStandardMaterial({
-      color: 0xe2e8f0,
-      roughness: 0.24,
+    this.trimMat = new THREE.MeshStandardMaterial({
+      color: 0xdbeafe,
+      roughness: 0.22,
       metalness: 0.88,
     });
-    const glowMat = new THREE.MeshStandardMaterial({
+    this.glowMat = new THREE.MeshStandardMaterial({
       color: style.accentColor,
       emissive: style.accentColor,
       emissiveIntensity: 2.5,
       roughness: 0.15,
       metalness: 0.1,
     });
-    const whiteCoreMat = new THREE.MeshStandardMaterial({
+    this.whiteCoreMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       emissive: 0xffffff,
       emissiveIntensity: 2.0,
       roughness: 0.1,
     });
 
-    this.bodyMaterials.push(armorMat, darkMat, trimMat);
-    this.glowMaterials.push(glowMat);
+    this.bodyMaterials = [this.chassisArmorMat, this.chassisDarkMat, this.trimMat];
 
-    // Hierarchy setup
+    // Core skeleton hierarchy
     this.root.add(this.pelvis);
     this.pelvis.position.y = 0.92;
-
     this.pelvis.add(this.torso);
     this.torso.position.y = 0.14;
-
     this.torso.add(this.head);
     this.head.position.y = 0.57;
 
-    const shoulderWidth =
-      style.id === 'boss_warden' ? 0.44 : style.id === 'vanguard' ? 0.37 : style.id === 'phantom' ? 0.29 : 0.32;
+    const shoulderWidth = style.id === 'boss_warden' ? 0.42 : 0.34;
     this.torso.add(this.shoulderL);
     this.shoulderL.position.set(-shoulderWidth, 0.43, 0);
     this.shoulderL.add(this.elbowL);
@@ -145,8 +167,17 @@ export class ProceduralRig {
     this.hipR.add(this.kneeR);
     this.kneeR.position.set(0, -0.42, 0);
 
-    this.buildSculptedCoreBody(style, armorMat, darkMat, trimMat, glowMat, whiteCoreMat);
-    this.buildArchetypeSpecifics(style, armorMat, darkMat, trimMat, glowMat, whiteCoreMat);
+    // Mount the 7 standardized sockets onto their respective bones
+    this.head.add(this.socketHead);
+    this.torso.add(this.socketBack);
+    this.shoulderL.add(this.socketShoulderL);
+    this.shoulderR.add(this.socketShoulderR);
+    this.elbowL.add(this.socketForearmL);
+    this.weaponMountR.add(this.socketWeaponR, this.weaponBaseR, this.weaponTipR);
+    this.weaponMountL.add(this.socketWeaponL, this.weaponBaseL, this.weaponTipL);
+
+    this.buildAutomatonChassis();
+    this.equipLoadout(this.currentEquipment, style.accentColor);
 
     // Shadow Mark indicator ring
     const markGeo = new THREE.TorusGeometry(0.64, 0.036, 8, 28);
@@ -177,6 +208,88 @@ export class ProceduralRig {
     return m;
   }
 
+  private buildAutomatonChassis(): void {
+    const armor = this.chassisArmorMat;
+    const dark = this.chassisDarkMat;
+    const trim = this.trimMat;
+    const glow = this.glowMat;
+    const core = this.whiteCoreMat;
+
+    // Pelvis & Mechanical Belt
+    this.addShadowMesh(this.pelvis, createBeveledChestGeo(0.38, 0.26, 0.2, 0.22), dark, [0, -0.09, 0]);
+    this.addShadowMesh(this.pelvis, new THREE.BoxGeometry(0.16, 0.08, 0.28), trim, [0, 0.04, -0.02]);
+
+    // Beveled Mecha Torso + Glowing Chest Card Core Slot!
+    this.addShadowMesh(this.torso, createBeveledChestGeo(0.54, 0.35, 0.5, 0.25), armor, [0, 0.02, 0]);
+    this.addShadowMesh(this.torso, new THREE.TorusGeometry(0.14, 0.032, 8, 16), trim, [0, 0.52, 0]).rotation.x = Math.PI / 2;
+
+    // Card Core Slot Housing on front chest (-Z)
+    this.addShadowMesh(this.torso, new THREE.BoxGeometry(0.18, 0.24, 0.05), dark, [0, 0.3, -0.14]);
+    this.addShadowMesh(this.torso, new THREE.BoxGeometry(0.12, 0.18, 0.055), glow, [0, 0.3, -0.15]);
+    this.addShadowMesh(this.torso, new THREE.BoxGeometry(0.06, 0.12, 0.06), core, [0, 0.3, -0.155]);
+
+    // Twin Back Thruster Vents (+Z)
+    this.addShadowMesh(this.torso, new THREE.CylinderGeometry(0.06, 0.08, 0.16, 6), dark, [-0.14, 0.32, 0.17]).rotation.x = 0.4;
+    this.addShadowMesh(this.torso, new THREE.CylinderGeometry(0.06, 0.08, 0.16, 6), dark, [0.14, 0.32, 0.17]).rotation.x = 0.4;
+    this.addShadowMesh(this.torso, new THREE.SphereGeometry(0.045, 8, 8), glow, [-0.14, 0.28, 0.22]);
+    this.addShadowMesh(this.torso, new THREE.SphereGeometry(0.045, 8, 8), glow, [0.14, 0.28, 0.22]);
+
+    // Angular Mecha Head + Glowing Visor (-Z)
+    this.addShadowMesh(this.head, new THREE.CylinderGeometry(0.135, 0.16, 0.29, 6), armor, [0, 0.15, 0]);
+    this.addShadowMesh(this.head, new THREE.BoxGeometry(0.24, 0.055, 0.08), glow, [0, 0.16, -0.12]);
+    this.addShadowMesh(this.head, new THREE.BoxGeometry(0.18, 0.025, 0.085), core, [0, 0.16, -0.13]);
+
+    // Articulated Ball Joints
+    const jointGeo = new THREE.SphereGeometry(0.085, 10, 10);
+    this.addShadowMesh(this.shoulderL, jointGeo, trim);
+    this.addShadowMesh(this.shoulderR, jointGeo, trim);
+    this.addShadowMesh(this.elbowL, new THREE.SphereGeometry(0.068, 8, 8), trim);
+    this.addShadowMesh(this.elbowR, new THREE.SphereGeometry(0.068, 8, 8), trim);
+    this.addShadowMesh(this.kneeL, new THREE.SphereGeometry(0.082, 8, 8), trim);
+    this.addShadowMesh(this.kneeR, new THREE.SphereGeometry(0.082, 8, 8), trim);
+
+    // Mechanical Arms
+    this.addShadowMesh(this.shoulderL, createLimbGeo(0.082, 0.068, 0.3), dark, [0, -0.16, 0]);
+    this.addShadowMesh(this.elbowL, createLimbGeo(0.075, 0.06, 0.28), armor, [0, -0.15, 0]);
+    this.addShadowMesh(this.shoulderR, createLimbGeo(0.082, 0.068, 0.3), dark, [0, -0.16, 0]);
+    this.addShadowMesh(this.elbowR, createLimbGeo(0.075, 0.06, 0.28), armor, [0, -0.15, 0]);
+
+    // Mechanical Legs + Greaves + Feet
+    this.addShadowMesh(this.hipL, createLimbGeo(0.105, 0.082, 0.4), dark, [0, -0.21, 0]);
+    this.addShadowMesh(this.kneeL, createLimbGeo(0.088, 0.072, 0.42), armor, [0, -0.22, 0]);
+    this.addShadowMesh(this.kneeL, new THREE.BoxGeometry(0.14, 0.08, 0.24), trim, [0, -0.42, -0.04]);
+
+    this.addShadowMesh(this.hipR, createLimbGeo(0.105, 0.082, 0.4), dark, [0, -0.21, 0]);
+    this.addShadowMesh(this.kneeR, createLimbGeo(0.088, 0.072, 0.42), armor, [0, -0.22, 0]);
+    this.addShadowMesh(this.kneeR, new THREE.BoxGeometry(0.14, 0.08, 0.24), trim, [0, -0.42, -0.04]);
+  }
+
+  private clearSockets(): void {
+    const sockets = [
+      this.socketHead,
+      this.socketBack,
+      this.socketShoulderL,
+      this.socketShoulderR,
+      this.socketForearmL,
+      this.socketWeaponR,
+      this.socketWeaponL,
+    ];
+    for (const sock of sockets) {
+      while (sock.children.length > 0) {
+        const child = sock.children[0];
+        sock.remove(child);
+        child.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.geometry.dispose();
+          }
+        });
+      }
+    }
+    this.floatingRunes.length = 0;
+    this.clothSegments.length = 0;
+    this.aegisShieldMesh = null;
+  }
+
   private buildClothChain(parent: THREE.Object3D, width: number, colorHex: number, opacity: number, segments = 4): void {
     let currParent = parent;
     const segLen = 0.24;
@@ -203,95 +316,40 @@ export class ProceduralRig {
     }
   }
 
-  private buildSculptedCoreBody(
-    style: ArchetypeVisualStyle,
-    armorMat: THREE.Material,
-    darkMat: THREE.Material,
-    trimMat: THREE.Material,
-    glowMat: THREE.Material,
-    whiteCoreMat: THREE.Material,
-  ): void {
-    // Sculpted Pelvis & Belt Buckle
-    this.addShadowMesh(this.pelvis, createBeveledChestGeo(0.38, 0.26, 0.2, 0.22), darkMat, [0, -0.09, 0]);
-    this.addShadowMesh(this.pelvis, new THREE.BoxGeometry(0.14, 0.08, 0.28), trimMat, [0, 0.04, -0.02]);
-    this.addShadowMesh(this.pelvis, new THREE.OctahedronGeometry(0.045, 0), glowMat, [0, 0.04, -0.16]);
+  /** Swaps all 7 Attachment Sockets and chassis core color to match the equipped Soul Card */
+  public equipLoadout(style: EquipmentStyle, accentColor: number): void {
+    this.clearSockets();
+    this.currentEquipment = style;
+    this.setAccentColor(accentColor);
 
-    // Beveled V-tapered Armored Chest
-    const topW = style.id === 'boss_warden' ? 0.68 : style.id === 'vanguard' ? 0.58 : style.id === 'phantom' ? 0.44 : 0.48;
-    const botW = topW * 0.66;
-    this.addShadowMesh(this.torso, createBeveledChestGeo(topW, botW, 0.5, 0.24), armorMat, [0, 0.02, 0]);
-    // Collar trim
-    this.addShadowMesh(this.torso, new THREE.TorusGeometry(0.14, 0.032, 8, 16), trimMat, [0, 0.52, 0]).rotation.x = Math.PI / 2;
-    // Dual-layer glowing chest reactor core
-    this.addShadowMesh(this.torso, new THREE.OctahedronGeometry(0.115, 0), glowMat, [0, 0.31, -0.15]);
-    this.addShadowMesh(this.torso, new THREE.OctahedronGeometry(0.06, 0), whiteCoreMat, [0, 0.31, -0.17]);
+    const armor = this.chassisArmorMat;
+    const dark = this.chassisDarkMat;
+    const trim = this.trimMat;
+    const glow = this.glowMat;
+    const core = this.whiteCoreMat;
 
-    // Sculpted Angular Helmet + Glowing Visor (-Z forward)
-    this.addShadowMesh(this.head, new THREE.CylinderGeometry(0.135, 0.16, 0.29, 6), armorMat, [0, 0.15, 0]);
-    this.addShadowMesh(this.head, new THREE.BoxGeometry(0.24, 0.055, 0.08), glowMat, [0, 0.16, -0.12]);
-    this.addShadowMesh(this.head, new THREE.BoxGeometry(0.18, 0.025, 0.085), whiteCoreMat, [0, 0.16, -0.13]);
-
-    // Articulated Ball Joints (Shoulders, Elbows, Knees)
-    const jointGeo = new THREE.SphereGeometry(0.085, 10, 10);
-    this.addShadowMesh(this.shoulderL, jointGeo, trimMat);
-    this.addShadowMesh(this.shoulderR, jointGeo, trimMat);
-    this.addShadowMesh(this.elbowL, new THREE.SphereGeometry(0.068, 8, 8), trimMat);
-    this.addShadowMesh(this.elbowR, new THREE.SphereGeometry(0.068, 8, 8), trimMat);
-    this.addShadowMesh(this.kneeL, new THREE.SphereGeometry(0.082, 8, 8), trimMat);
-    this.addShadowMesh(this.kneeR, new THREE.SphereGeometry(0.082, 8, 8), trimMat);
-
-    // Tapered Armored Arms + Forearm Vambraces
-    this.addShadowMesh(this.shoulderL, createLimbGeo(0.082, 0.068, 0.3), darkMat, [0, -0.16, 0]);
-    this.addShadowMesh(this.elbowL, createLimbGeo(0.075, 0.06, 0.28), armorMat, [0, -0.15, 0]);
-    this.addShadowMesh(this.shoulderR, createLimbGeo(0.082, 0.068, 0.3), darkMat, [0, -0.16, 0]);
-    this.addShadowMesh(this.elbowR, createLimbGeo(0.075, 0.06, 0.28), armorMat, [0, -0.15, 0]);
-
-    // Tapered Armored Legs + Greaves + Sabatons
-    this.addShadowMesh(this.hipL, createLimbGeo(0.105, 0.082, 0.4), darkMat, [0, -0.21, 0]);
-    this.addShadowMesh(this.kneeL, createLimbGeo(0.088, 0.072, 0.42), armorMat, [0, -0.22, 0]);
-    this.addShadowMesh(this.kneeL, new THREE.BoxGeometry(0.14, 0.08, 0.24), trimMat, [0, -0.42, -0.04]);
-
-    this.addShadowMesh(this.hipR, createLimbGeo(0.105, 0.082, 0.4), darkMat, [0, -0.21, 0]);
-    this.addShadowMesh(this.kneeR, createLimbGeo(0.088, 0.072, 0.42), armorMat, [0, -0.22, 0]);
-    this.addShadowMesh(this.kneeR, new THREE.BoxGeometry(0.14, 0.08, 0.24), trimMat, [0, -0.42, -0.04]);
-  }
-
-  private buildArchetypeSpecifics(
-    style: ArchetypeVisualStyle,
-    armorMat: THREE.Material,
-    darkMat: THREE.Material,
-    trimMat: THREE.Material,
-    glowMat: THREE.Material,
-    whiteCoreMat: THREE.Material,
-  ): void {
-    if (style.id === 'vanguard') {
-      // Layered Beveled Pauldrons + Glowing Trim
+    if (style === 'vanguard') {
       const pauldronGeo = createBeveledChestGeo(0.32, 0.22, 0.22, 0.28);
-      this.addShadowMesh(this.shoulderL, pauldronGeo, armorMat, [-0.07, -0.05, 0]).rotation.z = 0.25;
-      this.addShadowMesh(this.shoulderR, pauldronGeo, armorMat, [0.07, -0.05, 0]).rotation.z = -0.25;
-      this.addShadowMesh(this.head, new THREE.BoxGeometry(0.05, 0.2, 0.38), glowMat, [0, 0.32, 0]);
+      this.addShadowMesh(this.socketShoulderL, pauldronGeo, armor, [-0.07, -0.05, 0]).rotation.z = 0.25;
+      this.addShadowMesh(this.socketShoulderR, pauldronGeo.clone(), armor, [0.07, -0.05, 0]).rotation.z = -0.25;
+      this.addShadowMesh(this.socketHead, new THREE.BoxGeometry(0.05, 0.2, 0.38), glow, [0, 0.32, 0]);
+      this.buildClothChain(this.socketBack, 0.42, accentColor, 0.55, 4);
 
-      // Flowing half-cape
-      this.buildClothChain(this.torso, 0.42, style.accentColor, 0.55, 4);
-
-      // Multi-tier Energy Greatsword
-      const hilt = this.addShadowMesh(this.weaponMountR, new THREE.CylinderGeometry(0.032, 0.032, 0.38, 8), darkMat);
+      const hilt = this.addShadowMesh(this.socketWeaponR, new THREE.CylinderGeometry(0.032, 0.032, 0.38, 8), dark);
       hilt.rotation.x = Math.PI / 2;
-      this.addShadowMesh(this.weaponMountR, createBeveledChestGeo(0.42, 0.24, 0.11, 0.09), trimMat, [0, -0.05, -0.2]);
-      this.addShadowMesh(this.weaponMountR, new THREE.BoxGeometry(0.16, 0.045, 1.56), glowMat, [0, 0, -1.0]);
-      this.addShadowMesh(this.weaponMountR, new THREE.BoxGeometry(0.06, 0.055, 1.48), whiteCoreMat, [0, 0, -0.98]);
-      const tip = this.addShadowMesh(this.weaponMountR, new THREE.ConeGeometry(0.11, 0.28, 4), glowMat, [0, 0, -1.9]);
+      this.addShadowMesh(this.socketWeaponR, createBeveledChestGeo(0.42, 0.24, 0.11, 0.09), trim, [0, -0.05, -0.2]);
+      this.addShadowMesh(this.socketWeaponR, new THREE.BoxGeometry(0.16, 0.045, 1.56), glow, [0, 0, -1.0]);
+      this.addShadowMesh(this.socketWeaponR, new THREE.BoxGeometry(0.06, 0.055, 1.48), core, [0, 0, -0.98]);
+      const tip = this.addShadowMesh(this.socketWeaponR, new THREE.ConeGeometry(0.11, 0.28, 4), glow, [0, 0, -1.9]);
       tip.rotation.x = -Math.PI / 2;
 
       this.weaponBaseR.position.set(0, 0, -0.24);
       this.weaponTipR.position.set(0, 0, -2.0);
-      this.weaponMountR.add(this.weaponBaseR, this.weaponTipR);
 
-      // Holographic Aegis Hex Shield
       const shieldGeo = new THREE.CylinderGeometry(0.64, 0.64, 0.06, 6);
       shieldGeo.rotateZ(Math.PI / 2);
       const shieldMat = new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
+        color: accentColor,
         transparent: true,
         opacity: 0.52,
         blending: THREE.AdditiveBlending,
@@ -300,117 +358,111 @@ export class ProceduralRig {
       this.aegisShieldMesh = new THREE.Mesh(shieldGeo, shieldMat);
       this.aegisShieldMesh.position.set(-0.15, -0.05, -0.15);
       this.aegisShieldMesh.visible = false;
-      this.elbowL.add(this.aegisShieldMesh);
-    } else if (style.id === 'arcanist') {
-      // Crystal Crown Horns & Floating Waist Tassets
-      const hornL = this.addShadowMesh(this.head, new THREE.ConeGeometry(0.055, 0.28, 5), glowMat, [-0.13, 0.34, 0]);
+      this.socketForearmL.add(this.aegisShieldMesh);
+    } else if (style === 'arcanist') {
+      const hornL = this.addShadowMesh(this.socketHead, new THREE.ConeGeometry(0.055, 0.28, 5), glow, [-0.13, 0.34, 0]);
       hornL.rotation.z = 0.32;
-      const hornR = this.addShadowMesh(this.head, new THREE.ConeGeometry(0.055, 0.28, 5), glowMat, [0.13, 0.34, 0]);
+      const hornR = this.addShadowMesh(this.socketHead, new THREE.ConeGeometry(0.055, 0.28, 5), glow, [0.13, 0.34, 0]);
       hornR.rotation.z = -0.32;
+      this.buildClothChain(this.socketBack, 0.34, accentColor, 0.48, 4);
 
-      for (let i = 0; i < 4; i++) {
-        const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
-        const flap = this.addShadowMesh(this.pelvis, createBeveledChestGeo(0.18, 0.12, 0.56, 0.03), armorMat);
-        flap.position.set(Math.cos(ang) * 0.24, -0.58, Math.sin(ang) * 0.24);
-        flap.rotation.y = -ang + Math.PI / 2;
-        flap.rotation.x = 0.16;
-      }
-
-      this.buildClothChain(this.torso, 0.34, style.accentColor, 0.48, 4);
-
-      // Orbiting Arcane Halo Ring + 3 Floating Crystals
       const haloGroup = new THREE.Group();
       haloGroup.position.set(0, 0.44, 0.3);
-      haloGroup.add(new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.026, 8, 28), glowMat));
-      haloGroup.add(new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.015, 6, 20), trimMat));
+      haloGroup.add(new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.026, 8, 28), glow));
+      haloGroup.add(new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.015, 6, 20), trim));
       for (let i = 0; i < 3; i++) {
         const ang = (i / 3) * Math.PI * 2;
-        const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), glowMat);
+        const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), glow);
         shard.position.set(Math.cos(ang) * 0.48, Math.sin(ang) * 0.48, 0);
         haloGroup.add(shard);
       }
-      this.torso.add(haloGroup);
+      this.socketBack.add(haloGroup);
       this.floatingRunes.push(haloGroup);
 
-      // Multi-ring Crystalline Staff
-      const shaft = this.addShadowMesh(this.weaponMountR, new THREE.CylinderGeometry(0.028, 0.022, 1.72, 8), darkMat, [0, 0, -0.48]);
+      const shaft = this.addShadowMesh(this.socketWeaponR, new THREE.CylinderGeometry(0.028, 0.022, 1.72, 8), dark, [0, 0, -0.48]);
       shaft.rotation.x = Math.PI / 2;
-      const headRing = this.addShadowMesh(this.weaponMountR, new THREE.TorusGeometry(0.22, 0.025, 8, 20), trimMat, [0, 0, -1.42]);
-      const headCrystal = this.addShadowMesh(this.weaponMountR, new THREE.OctahedronGeometry(0.14, 0), glowMat, [0, 0, -1.42]);
+      const headRing = this.addShadowMesh(this.socketWeaponR, new THREE.TorusGeometry(0.22, 0.025, 8, 20), trim, [0, 0, -1.42]);
+      const headCrystal = this.addShadowMesh(this.socketWeaponR, new THREE.OctahedronGeometry(0.14, 0), glow, [0, 0, -1.42]);
       this.floatingRunes.push(headRing, headCrystal);
 
       this.weaponBaseR.position.set(0, 0, -1.15);
       this.weaponTipR.position.set(0, 0, -1.58);
-      this.weaponMountR.add(this.weaponBaseR, this.weaponTipR);
-    } else if (style.id === 'phantom') {
-      // Sleek Assassin Hood Crest + 4-Segment Energy Scarf
-      this.addShadowMesh(this.head, new THREE.ConeGeometry(0.17, 0.2, 6), darkMat, [0, 0.33, 0.04]).rotation.x = -0.35;
-      this.buildClothChain(this.torso, 0.25, style.accentColor, 0.85, 4);
+    } else if (style === 'phantom') {
+      this.addShadowMesh(this.socketHead, new THREE.ConeGeometry(0.17, 0.2, 6), dark, [0, 0.33, 0.04]).rotation.x = -0.35;
+      this.buildClothChain(this.socketBack, 0.25, accentColor, 0.85, 4);
 
-      // Dual Multi-layer Curved Energy Daggers
-      for (const [mount, base, tip] of [
-        [this.weaponMountR, this.weaponBaseR, this.weaponTipR],
-        [this.weaponMountL, this.weaponBaseL, this.weaponTipL],
+      for (const [sock, base, tip] of [
+        [this.socketWeaponR, this.weaponBaseR, this.weaponTipR],
+        [this.socketWeaponL, this.weaponBaseL, this.weaponTipL],
       ] as const) {
-        this.addShadowMesh(mount, new THREE.BoxGeometry(0.075, 0.04, 0.86), glowMat, [0, 0, -0.4]);
-        this.addShadowMesh(mount, new THREE.BoxGeometry(0.03, 0.048, 0.82), whiteCoreMat, [0, 0, -0.4]);
-        const tipCone = this.addShadowMesh(mount, new THREE.ConeGeometry(0.055, 0.22, 4), glowMat, [0, 0, -0.92]);
+        this.addShadowMesh(sock, new THREE.BoxGeometry(0.075, 0.04, 0.86), glow, [0, 0, -0.4]);
+        this.addShadowMesh(sock, new THREE.BoxGeometry(0.03, 0.048, 0.82), core, [0, 0, -0.4]);
+        const tipCone = this.addShadowMesh(sock, new THREE.ConeGeometry(0.055, 0.22, 4), glow, [0, 0, -0.92]);
         tipCone.rotation.x = -Math.PI / 2;
         base.position.set(0, 0, -0.05);
         tip.position.set(0, 0, -0.98);
-        mount.add(base, tip);
       }
-    } else {
-      // BOSS: OBSIDIAN WARDEN — Towering horned sovereign with floating crown monoliths & colossal Halberd
-      const pauldronGeo = createBeveledChestGeo(0.42, 0.28, 0.28, 0.34);
-      this.addShadowMesh(this.shoulderL, pauldronGeo, armorMat, [-0.1, -0.02, 0]).rotation.z = 0.35;
-      this.addShadowMesh(this.shoulderR, pauldronGeo, armorMat, [0.1, -0.02, 0]).rotation.z = -0.35;
+    } else if (style === 'single_sword') {
+      // Sleek Focused Swordsman (1 radiant Jian/Katana + minimalist shoulder guard + flowing energy ribbon)
+      const lightPauldron = createBeveledChestGeo(0.22, 0.16, 0.14, 0.22);
+      this.addShadowMesh(this.socketShoulderL, lightPauldron, armor, [-0.04, -0.02, 0]).rotation.z = 0.2;
+      this.addShadowMesh(this.socketHead, new THREE.TorusGeometry(0.17, 0.018, 6, 18), glow, [0, 0.25, 0]).rotation.x = Math.PI / 2;
+      this.buildClothChain(this.socketBack, 0.28, accentColor, 0.72, 4);
 
-      // Twin obsidian horns + orbiting crown monoliths
-      const hornL = this.addShadowMesh(this.head, new THREE.ConeGeometry(0.075, 0.44, 5), glowMat, [-0.16, 0.4, 0]);
+      // Refined Single Sword (pommel emphasized for <Chuôi Kiếm> + razor energy blade)
+      const hilt = this.addShadowMesh(this.socketWeaponR, new THREE.CylinderGeometry(0.026, 0.028, 0.36, 8), dark, [0, 0, 0.02]);
+      hilt.rotation.x = Math.PI / 2;
+      this.addShadowMesh(this.socketWeaponR, new THREE.OctahedronGeometry(0.065, 0), trim, [0, 0, 0.22]); // Heavy pommel
+      this.addShadowMesh(this.socketWeaponR, new THREE.BoxGeometry(0.24, 0.05, 0.05), trim, [0, 0, -0.16]);
+      this.addShadowMesh(this.socketWeaponR, new THREE.BoxGeometry(0.085, 0.03, 1.38), glow, [0, 0, -0.88]);
+      this.addShadowMesh(this.socketWeaponR, new THREE.BoxGeometry(0.032, 0.038, 1.34), core, [0, 0, -0.87]);
+      const bladeTip = this.addShadowMesh(this.socketWeaponR, new THREE.ConeGeometry(0.055, 0.26, 4), glow, [0, 0, -1.68]);
+      bladeTip.rotation.x = -Math.PI / 2;
+
+      this.weaponBaseR.position.set(0, 0, -0.18);
+      this.weaponTipR.position.set(0, 0, -1.78);
+    } else {
+      // Boss Warden loadout
+      const pauldronGeo = createBeveledChestGeo(0.42, 0.28, 0.28, 0.34);
+      this.addShadowMesh(this.socketShoulderL, pauldronGeo, armor, [-0.1, -0.02, 0]).rotation.z = 0.35;
+      this.addShadowMesh(this.socketShoulderR, pauldronGeo.clone(), armor, [0.1, -0.02, 0]).rotation.z = -0.35;
+
+      const hornL = this.addShadowMesh(this.socketHead, new THREE.ConeGeometry(0.075, 0.44, 5), glow, [-0.16, 0.4, 0]);
       hornL.rotation.z = 0.42;
-      const hornR = this.addShadowMesh(this.head, new THREE.ConeGeometry(0.075, 0.44, 5), glowMat, [0.16, 0.4, 0]);
+      const hornR = this.addShadowMesh(this.socketHead, new THREE.ConeGeometry(0.075, 0.44, 5), glow, [0.16, 0.4, 0]);
       hornR.rotation.z = -0.42;
 
       const bossHalo = new THREE.Group();
       bossHalo.position.set(0, 0.56, 0.36);
-      bossHalo.add(new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.038, 8, 32), glowMat));
+      bossHalo.add(new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.038, 8, 32), glow));
       for (let i = 0; i < 6; i++) {
         const ang = (i / 6) * Math.PI * 2;
-        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.28, 4), glowMat);
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.28, 4), glow);
         spike.position.set(Math.cos(ang) * 0.72, Math.sin(ang) * 0.72, 0);
         spike.rotation.z = ang - Math.PI / 2;
         bossHalo.add(spike);
       }
-      this.torso.add(bossHalo);
+      this.socketBack.add(bossHalo);
       this.floatingRunes.push(bossHalo);
-      this.buildClothChain(this.torso, 0.56, style.accentColor, 0.65, 4);
+      this.buildClothChain(this.socketBack, 0.56, accentColor, 0.65, 4);
 
-      // Colossal Obsidian Halberd / Greatsword
-      const pole = this.addShadowMesh(this.weaponMountR, new THREE.CylinderGeometry(0.042, 0.036, 2.5, 8), darkMat, [0, 0, -0.95]);
+      const pole = this.addShadowMesh(this.socketWeaponR, new THREE.CylinderGeometry(0.042, 0.036, 2.5, 8), dark, [0, 0, -0.95]);
       pole.rotation.x = Math.PI / 2;
-      this.addShadowMesh(this.weaponMountR, new THREE.BoxGeometry(0.28, 0.06, 1.35), glowMat, [0.06, 0, -1.78]);
-      this.addShadowMesh(this.weaponMountR, new THREE.BoxGeometry(0.09, 0.075, 1.25), whiteCoreMat, [0.04, 0, -1.76]);
-      const halberdTip = this.addShadowMesh(this.weaponMountR, new THREE.ConeGeometry(0.14, 0.45, 4), glowMat, [0, 0, -2.55]);
+      this.addShadowMesh(this.socketWeaponR, new THREE.BoxGeometry(0.28, 0.06, 1.35), glow, [0.06, 0, -1.78]);
+      this.addShadowMesh(this.socketWeaponR, new THREE.BoxGeometry(0.09, 0.075, 1.25), core, [0.04, 0, -1.76]);
+      const halberdTip = this.addShadowMesh(this.socketWeaponR, new THREE.ConeGeometry(0.14, 0.45, 4), glow, [0, 0, -2.55]);
       halberdTip.rotation.x = -Math.PI / 2;
 
       this.weaponBaseR.position.set(0, 0, -0.95);
       this.weaponTipR.position.set(0, 0, -2.72);
-      this.weaponMountR.add(this.weaponBaseR, this.weaponTipR);
-    }
-
-    if (!this.weaponBaseL.parent) {
-      this.weaponMountL.add(this.weaponBaseL, this.weaponTipL);
     }
   }
 
-  /** Dynamically recolors glowing emissive channels (used for Boss Phase 2 Enrage) */
   public setAccentColor(colorHex: number): void {
-    for (const mat of this.glowMaterials) {
-      mat.color.setHex(colorHex);
-      mat.emissive.setHex(colorHex);
-      mat.emissiveIntensity = 3.2;
-    }
+    this.accentHex = colorHex;
+    this.glowMat.color.setHex(colorHex);
+    this.glowMat.emissive.setHex(colorHex);
+    this.glowMat.emissiveIntensity = 2.6;
   }
 
   public triggerHitFlash(durationSec = 0.11): void {
@@ -465,7 +517,6 @@ export class ProceduralRig {
       r.rotation.y += dt * 0.9;
     }
 
-    // Multi-segment trailing cloth simulation
     for (let i = 0; i < this.clothSegments.length; i++) {
       const seg = this.clothSegments[i];
       const wave = Math.sin(this.elapsed * (6.5 + moveSpeed * 1.2) - i * 0.85) * (0.1 + i * 0.04);

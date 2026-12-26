@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Fighter } from '@/combat/Fighter';
-import type { ActiveSkillSlot } from '@/combat/CombatTypes';
+import type { SkillKeyCode } from '@/combat/CombatTypes';
 import type { MatchRankResult, MatchStatsData } from '@/game/MatchStats';
 
 export class CombatHUD {
@@ -24,51 +24,55 @@ export class CombatHUD {
   private playerPoiseFill!: HTMLElement;
   private playerHpText!: HTMLElement;
   private playerPipsEl!: HTMLElement;
+  private playerFormBadgeEl: HTMLElement | null = null;
   private bossPhaseEl: HTMLElement | null = null;
   private trainingStatusEl: HTMLElement | null = null;
+  private skillsBarEl!: HTMLElement;
+  private passiveBoxEl!: HTMLElement;
+  private passiveNameEl!: HTMLElement;
+  private passiveValEl!: HTMLElement;
+  private passiveFillEl!: HTMLElement;
 
-  private skillSlotEls!: Record<ActiveSkillSlot, { box: HTMLElement; cd: HTMLElement }>;
+  private renderedFormId = '';
+  private skillSlotEls = new Map<SkillKeyCode, { box: HTMLElement; cd: HTMLElement }>();
 
   constructor(root: HTMLElement) {
     this.root = root;
   }
 
-  public mount(player: Fighter, enemy: Fighter, isTraining: boolean): void {
+  public mount(
+    player: Fighter,
+    enemy: Fighter,
+    isTraining: boolean,
+    playerCardUrl = '',
+    enemyCardUrl = '',
+  ): void {
     this.unmount();
     this.container = document.createElement('div');
     this.container.className = 'combat-hud';
-
-    const skillBoxes = (['Q', 'E', 'F', 'R'] as const)
-      .map((slot) => {
-        const sk = player.blueprint.skills[slot];
-        return `
-          <div class="skill-slot ${slot === 'R' ? 'ult-slot' : ''}" id="slot-${slot}">
-            <span class="skill-key">${slot}</span>
-            <div class="skill-title">${sk.name}</div>
-            <div class="skill-cd-overlay" id="cd-${slot}" style="display:none;"></div>
-          </div>
-        `;
-      })
-      .join('');
+    this.renderedFormId = '';
 
     this.container.innerHTML = `
       <div class="damage-layer" id="dmg-layer"></div>
       <div class="crosshair"></div>
       <div class="lockon-reticle" id="lockon-reticle"></div>
 
-      <div class="enemy-hud">
-        <div class="hud-top-row">
-          <div class="fighter-label" style="color:${enemy.blueprint.accentCss}">
-            ${enemy.blueprint.id === 'boss_warden' ? 'BOSS · ' : 'AI · '}${enemy.blueprint.name}
-            <span id="boss-phase-badge" style="margin-left:8px;font-size:0.72rem;padding:2px 7px;border-radius:6px;background:rgba(249,115,22,0.22);color:#fb923c;display:${enemy.blueprint.id === 'boss_warden' ? 'inline-block' : 'none'};">PHASE I</span>
+      <div class="enemy-hud hud-with-card">
+        ${enemyCardUrl ? `<img class="hud-card-thumb" src="${enemyCardUrl}" alt="${enemy.blueprint.name}" style="border-color:${enemy.blueprint.accentCss};" />` : ''}
+        <div class="hud-bars-col">
+          <div class="hud-top-row">
+            <div class="fighter-label" style="color:${enemy.blueprint.accentCss}">
+              ${enemy.blueprint.id === 'boss_warden' ? 'BOSS · ' : 'AI · '}${enemy.blueprint.name}
+              <span id="boss-phase-badge" style="margin-left:8px;font-size:0.72rem;padding:2px 7px;border-radius:6px;background:rgba(249,115,22,0.22);color:#fb923c;display:${enemy.blueprint.id === 'boss_warden' ? 'inline-block' : 'none'};">PHASE I</span>
+            </div>
+            <div style="display:flex;gap:12px;align-items:center;">
+              <span id="enemy-hp-text" style="font-size:0.78rem;color:#cbd5e1;font-weight:700;"></span>
+              <div class="round-pips" id="enemy-pips"></div>
+            </div>
           </div>
-          <div style="display:flex;gap:12px;align-items:center;">
-            <span id="enemy-hp-text" style="font-size:0.78rem;color:#cbd5e1;font-weight:700;"></span>
-            <div class="round-pips" id="enemy-pips"></div>
-          </div>
+          <div class="bar-track"><div class="bar-fill bar-hp-enemy" id="enemy-hp-fill"></div></div>
+          <div class="bar-track bar-Track-sm"><div class="bar-fill bar-poise" id="enemy-poise-fill"></div></div>
         </div>
-        <div class="bar-track"><div class="bar-fill bar-hp-enemy" id="enemy-hp-fill"></div></div>
-        <div class="bar-track bar-Track-sm"><div class="bar-fill bar-poise" id="enemy-poise-fill"></div></div>
       </div>
 
       <div class="hud-corner-panel">
@@ -84,29 +88,41 @@ export class CombatHUD {
             : `
           <strong>ĐIỀU KHIỂN NHANH</strong><br/>
           <strong>WASD</strong> Di chuyển · <strong>Space</strong> Nhảy<br/>
-          <strong>LMB</strong> Combo · <strong>RMB</strong> Đỡ / Parry<br/>
+          <strong>LMB</strong> Đánh thường · <strong>RMB</strong> Đỡ / Parry<br/>
           <strong>Shift</strong> Né · <strong>Tab</strong> Khóa mục tiêu<br/>
-          <strong>ESC</strong> Tạm dừng / Về Sảnh
+          <strong>[ / ]</strong> Nhạy chuột · <strong>M</strong> BGM · <strong>ESC</strong> Dừng
         `
         }
       </div>
 
-      <div class="player-hud">
-        <div class="hud-top-row">
-          <div class="fighter-label" style="color:${player.blueprint.accentCss}">
-            ${player.blueprint.name}
+      <div class="player-hud hud-with-card" style="width: 385px;">
+        ${playerCardUrl ? `<img class="hud-card-thumb" src="${playerCardUrl}" alt="${player.blueprint.name}" style="border-color:${player.blueprint.accentCss};" />` : ''}
+        <div class="hud-bars-col">
+          <div class="hud-top-row">
+            <div class="fighter-label" style="color:${player.blueprint.accentCss}">
+              ${player.blueprint.name}
+              <span id="player-form-badge" style="margin-left:6px;font-size:0.68rem;padding:2px 6px;border-radius:5px;background:rgba(148,163,184,0.18);color:#cbd5e1;">${player.activeForm.name}</span>
+            </div>
+            <div class="round-pips" id="player-pips"></div>
           </div>
-          <div class="round-pips" id="player-pips"></div>
+          <div class="stat-row-label"><span>HP</span><span id="player-hp-text"></span></div>
+          <div class="bar-track"><div class="bar-fill bar-hp-player" id="player-hp-fill"></div></div>
+          <div class="stat-row-label"><span>STAMINA</span><span>Shift / RMB</span></div>
+          <div class="bar-track bar-Track-sm"><div class="bar-fill bar-stamina" id="player-stam-fill"></div></div>
+          <div class="stat-row-label"><span>POISE</span><span>Kháng choáng</span></div>
+          <div class="bar-track bar-Track-sm"><div class="bar-fill bar-poise" id="player-poise-fill"></div></div>
         </div>
-        <div class="stat-row-label"><span>HP</span><span id="player-hp-text"></span></div>
-        <div class="bar-track"><div class="bar-fill bar-hp-player" id="player-hp-fill"></div></div>
-        <div class="stat-row-label"><span>STAMINA</span><span>Shift / RMB</span></div>
-        <div class="bar-track bar-Track-sm"><div class="bar-fill bar-stamina" id="player-stam-fill"></div></div>
-        <div class="stat-row-label"><span>POISE</span><span>Kháng choáng</span></div>
-        <div class="bar-track bar-Track-sm"><div class="bar-fill bar-poise" id="player-poise-fill"></div></div>
       </div>
 
-      <div class="skills-bar">${skillBoxes}</div>
+      <div class="passive-hud-box" id="passive-hud-box" style="display:none;">
+        <div class="passive-hud-row">
+          <span id="passive-hud-name">PASSIVE</span>
+          <span id="passive-hud-val">0%</span>
+        </div>
+        <div class="bar-track bar-Track-sm"><div class="bar-fill" id="passive-hud-fill" style="width:0%;"></div></div>
+      </div>
+
+      <div class="skills-bar" id="skills-bar"></div>
 
       <div class="center-banner" id="center-banner" style="display:none;"></div>
       <div class="modal-backdrop interactive" id="hud-modal" style="display:none;"></div>
@@ -129,15 +145,44 @@ export class CombatHUD {
     this.playerPoiseFill = this.container.querySelector('#player-poise-fill')!;
     this.playerHpText = this.container.querySelector('#player-hp-text')!;
     this.playerPipsEl = this.container.querySelector('#player-pips')!;
+    this.playerFormBadgeEl = this.container.querySelector('#player-form-badge');
     this.bossPhaseEl = this.container.querySelector('#boss-phase-badge');
     this.trainingStatusEl = this.container.querySelector('#training-status');
+    this.skillsBarEl = this.container.querySelector('#skills-bar')!;
+    this.passiveBoxEl = this.container.querySelector('#passive-hud-box')!;
+    this.passiveNameEl = this.container.querySelector('#passive-hud-name')!;
+    this.passiveValEl = this.container.querySelector('#passive-hud-val')!;
+    this.passiveFillEl = this.container.querySelector('#passive-hud-fill')!;
 
-    this.skillSlotEls = {
-      Q: { box: this.container.querySelector('#slot-Q')!, cd: this.container.querySelector('#cd-Q')! },
-      E: { box: this.container.querySelector('#slot-E')!, cd: this.container.querySelector('#cd-E')! },
-      F: { box: this.container.querySelector('#slot-F')!, cd: this.container.querySelector('#cd-F')! },
-      R: { box: this.container.querySelector('#slot-R')!, cd: this.container.querySelector('#cd-R')! },
-    };
+    this.rebuildSkillBar(player);
+  }
+
+  private rebuildSkillBar(player: Fighter): void {
+    this.renderedFormId = player.activeFormId;
+    this.skillSlotEls.clear();
+    if (this.playerFormBadgeEl) {
+      this.playerFormBadgeEl.textContent = player.activeForm.name;
+    }
+
+    this.skillsBarEl.innerHTML = player.activeForm.skillSlots
+      .map(
+        (entry) => `
+          <div class="skill-slot ${entry.isUltimate ? 'ult-slot' : ''}" id="slot-${entry.key}">
+            <span class="skill-key">${entry.key}</span>
+            <div class="skill-title">${entry.skill.name}</div>
+            <div class="skill-cd-overlay" id="cd-${entry.key}" style="display:none;"></div>
+          </div>
+        `,
+      )
+      .join('');
+
+    for (const entry of player.activeForm.skillSlots) {
+      const box = this.skillsBarEl.querySelector<HTMLElement>(`#slot-${entry.key}`);
+      const cd = this.skillsBarEl.querySelector<HTMLElement>(`#cd-${entry.key}`);
+      if (box && cd) {
+        this.skillSlotEls.set(entry.key, { box, cd });
+      }
+    }
   }
 
   public unmount(): void {
@@ -302,15 +347,33 @@ export class CombatHUD {
       }
     }
 
-    // Bars
-    this.enemyHpFill.style.width = `${(enemy.hp / enemy.blueprint.stats.maxHp) * 100}%`;
-    this.enemyPoiseFill.style.width = `${(enemy.poise / enemy.blueprint.stats.maxPoise) * 100}%`;
-    this.enemyHpText.textContent = `${Math.ceil(enemy.hp)} / ${enemy.blueprint.stats.maxHp}`;
+    if (player.activeFormId !== this.renderedFormId) {
+      this.rebuildSkillBar(player);
+    }
 
-    this.playerHpFill.style.width = `${(player.hp / player.blueprint.stats.maxHp) * 100}%`;
-    this.playerStamFill.style.width = `${(player.stamina / player.blueprint.stats.maxStamina) * 100}%`;
-    this.playerPoiseFill.style.width = `${(player.poise / player.blueprint.stats.maxPoise) * 100}%`;
-    this.playerHpText.textContent = `${Math.ceil(player.hp)} / ${player.blueprint.stats.maxHp}`;
+    // Bars (use activeForm.stats so Form transforms update bar caps seamlessly)
+    this.enemyHpFill.style.width = `${(enemy.hp / enemy.stats.maxHp) * 100}%`;
+    this.enemyPoiseFill.style.width = `${(enemy.poise / enemy.stats.maxPoise) * 100}%`;
+    this.enemyHpText.textContent = `${Math.ceil(enemy.hp)} / ${enemy.stats.maxHp}`;
+
+    this.playerHpFill.style.width = `${(player.hp / player.stats.maxHp) * 100}%`;
+    this.playerStamFill.style.width = `${(player.stamina / player.stats.maxStamina) * 100}%`;
+    this.playerPoiseFill.style.width = `${(player.poise / player.stats.maxPoise) * 100}%`;
+    this.playerHpText.textContent = `${Math.ceil(player.hp)} / ${player.stats.maxHp}`;
+
+    // Custom Passive Gauge Bar
+    const passiveHud = player.activeForm.passive?.getHudState?.(player) ?? null;
+    if (passiveHud) {
+      this.passiveBoxEl.style.display = 'block';
+      this.passiveBoxEl.style.borderColor = `${passiveHud.colorCss}88`;
+      this.passiveNameEl.textContent = passiveHud.badge ? `${passiveHud.name} · ${passiveHud.badge}` : passiveHud.name;
+      this.passiveNameEl.style.color = passiveHud.colorCss;
+      this.passiveValEl.textContent = passiveHud.valueText;
+      this.passiveFillEl.style.width = `${Math.max(0, Math.min(100, passiveHud.progressPct))}%`;
+      this.passiveFillEl.style.background = passiveHud.colorCss;
+    } else {
+      this.passiveBoxEl.style.display = 'none';
+    }
 
     // Round Pips (Best-of-3 -> first to 2 wins)
     if (!isTraining) {
@@ -325,14 +388,29 @@ export class CombatHUD {
       this.enemyPipsEl.innerHTML = '';
     }
 
-    // Skills
-    for (const slot of ['Q', 'E', 'F', 'R'] as const) {
-      const ui = this.skillSlotEls[slot];
-      const cd = player.cooldowns[slot];
+    // Dynamic Skills
+    for (const entry of player.activeForm.skillSlots) {
+      const ui = this.skillSlotEls.get(entry.key);
+      if (!ui) continue;
+      const cd = player.cooldowns[entry.key];
 
-      if (slot === 'R') {
+      if (cd > 0.05) {
+        ui.cd.style.display = 'flex';
+        ui.cd.textContent = cd.toFixed(1);
+        ui.box.classList.remove('ready', 'ult-ready');
+      } else if (entry.getHudStatus) {
+        const st = entry.getHudStatus(player);
+        if (st.ready) {
+          ui.cd.style.display = 'none';
+          ui.box.classList.add(entry.isUltimate ? 'ult-ready' : 'ready');
+        } else {
+          ui.box.classList.remove('ready', 'ult-ready');
+          ui.cd.style.display = 'flex';
+          ui.cd.textContent = st.text ?? 'LOCKED';
+        }
+      } else if (entry.requiresFullUltGauge ?? entry.isUltimate) {
         const pct = Math.floor(player.ultGauge);
-        if (pct >= 100 && cd <= 0) {
+        if (pct >= 100) {
           ui.cd.style.display = 'none';
           ui.box.classList.add('ult-ready');
         } else {
@@ -340,10 +418,6 @@ export class CombatHUD {
           ui.cd.style.display = 'flex';
           ui.cd.textContent = `${pct}%`;
         }
-      } else if (cd > 0.05) {
-        ui.cd.style.display = 'flex';
-        ui.cd.textContent = cd.toFixed(1);
-        ui.box.classList.remove('ready');
       } else {
         ui.cd.style.display = 'none';
         ui.box.classList.add('ready');

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   createEnergySlashMaterial,
   createGroundCrackMaterial,
+  createHologramCardMaterial,
   createShockwaveRingMaterial,
 } from './CombatShaders';
 
@@ -352,6 +353,40 @@ export class VFXManager {
       onUpdate: (t) => {
         mat.opacity = 0.55 * (1 - t);
         group.scale.setScalar(1 + t * 0.08);
+      },
+    });
+  }
+
+  /** Projects a glowing Hologram Soul Card behind the Automaton when activating Ultimate (R) */
+  public spawnUltCardProjection(
+    origin: THREE.Vector3,
+    facingYaw: number,
+    cardTexture: THREE.Texture,
+    accentHex: number,
+    duration = 0.72,
+  ): void {
+    const geo = new THREE.PlaneGeometry(2.3, 3.45);
+    const mat = createHologramCardMaterial(cardTexture, accentHex);
+    mat.uniforms.uUltFlash.value = 0.85;
+    const mesh = new THREE.Mesh(geo, mat);
+
+    const backDir = new THREE.Vector3(Math.sin(facingYaw), 0, Math.cos(facingYaw));
+    mesh.position.copy(origin).addScaledVector(backDir, 1.35).add(new THREE.Vector3(0, 2.2, 0));
+    mesh.rotation.y = facingYaw;
+    mesh.scale.setScalar(0.35);
+    this.scene.add(mesh);
+
+    this.effects.push({
+      object: mesh,
+      age: 0,
+      life: duration,
+      onUpdate: (t, dt) => {
+        const pop = t < 0.25 ? 0.35 + (t / 0.25) * 0.75 : 1.1 + (t - 0.25) * 0.25;
+        mesh.scale.setScalar(pop);
+        mesh.position.y += dt * 0.65;
+        mat.uniforms.uTime.value += dt * 2.5;
+        mat.uniforms.uUltFlash.value = Math.max(0, 1 - t * 1.4);
+        mat.uniforms.uOpacity.value = t < 0.65 ? 0.95 : Math.max(0, 1 - (t - 0.65) / 0.35);
       },
     });
   }

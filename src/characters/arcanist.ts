@@ -308,6 +308,7 @@ const skillR: SkillDefinition = {
       time: 0.04,
       execute: ({ caster, world }) => {
         world.triggerUltCinematic(0.52);
+        world.triggerUltCardEffect(caster);
         world.vfx?.spawnChargeAura(caster.centerWorldPos, MAGENTA, 24, 3.0);
         world.vfx?.spawnTelegraphGlint(caster.centerWorldPos.clone().add(new THREE.Vector3(0, 1.1, 0)), 'unblockable');
       },
@@ -366,6 +367,18 @@ export const ARCANIST_BLUEPRINT: CharacterBlueprint = {
   name: 'Arcanist',
   title: 'Pháp Sư Nguyên Tố / Tầm Xa',
   accentCss: '#c084fc',
+  card: {
+    id: 'arcanist',
+    name: 'Arcanist',
+    epithet: 'Chúa Tể Cổ Ngữ',
+    roleTag: 'PHÁP SƯ',
+    loreQuote: 'Khoảng cách là chân lý; mọi chiến binh nặng nề đều gục trước tinh tú.',
+    defaultImagePath: '/cards/arcanist.png',
+    accentHex: PURPLE,
+    accentCss: '#c084fc',
+    secondaryHex: MAGENTA,
+    equipmentStyle: 'arcanist',
+  },
   visual: {
     id: 'arcanist',
     primaryColor: 0x3b1d5e,

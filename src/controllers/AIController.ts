@@ -77,9 +77,16 @@ export class AIController {
       return;
     }
 
+    // Character-owned custom AI brain (for novel characters with unique mechanics!)
+    if (ai.activeForm.aiBrain) {
+      const diff = this.mode === 'nightmare' ? 'nightmare' : this.mode === 'hard' ? 'hard' : 'normal';
+      ai.activeForm.aiBrain(dt, ai, target, world, diff);
+      return;
+    }
+
     const isNightmare = this.mode === 'nightmare';
     const isHard = this.mode === 'hard' || isNightmare;
-    const reactionCadence = isNightmare ? 0.09 : isHard ? 0.14 : 0.28;
+    const reactionCadence = isNightmare ? 0.14 : isHard ? 0.30 : 0.72;
 
     if (ai.canAct() || ai.state === 'BLOCK') {
       ai.faceDirection(dirXZ, 1 - Math.exp(-15 * dt));
@@ -139,29 +146,44 @@ export class AIController {
     const aimDir = new THREE.Vector3()
       .subVectors(target.centerWorldPos, ai.centerWorldPos)
       .normalize();
+
+    // Humanize AI aim: if player just flanked behind AI, AI must turn first before firing; add slight aim spread
+    const facingDot = ai.forwardVector.dot(dirXZ);
+    if (facingDot < 0.35) {
+      return;
+    }
+    const maxSpreadDeg = isNightmare ? 1.8 : isHard ? 4.2 : 8.0;
+    const spreadRad = THREE.MathUtils.degToRad((Math.random() * 2 - 1) * maxSpreadDeg);
+    aimDir.applyAxisAngle(new THREE.Vector3(0, 1, 0), spreadRad).normalize();
+
     const aimPoint = target.body.position.clone();
+    if (!isNightmare) {
+      const offsetR = isHard ? 0.65 : 1.35;
+      aimPoint.x += (Math.random() * 2 - 1) * offsetR;
+      aimPoint.z += (Math.random() * 2 - 1) * offsetR;
+    }
 
     // 1. Reactive Defense + Nightmare Spam-Punish Parry
     if (target.state === 'SKILL_CAST' && target.skillRunner.isInWindup && horizDist < 5.8) {
       const roll = Math.random();
       const spamPunish = isNightmare && this.playerAttackSpamScore >= 2.2;
-      if (arch === 'vanguard' && ai.cooldowns.E <= 0 && (spamPunish || roll < (isHard ? 0.55 : 0.3))) {
+      if (arch === 'vanguard' && ai.cooldowns.E <= 0 && (spamPunish || roll < (isHard ? 0.45 : 0.14))) {
         ai.tryCastSkill('E', aimDir, aimPoint, world);
         return;
       }
       // Nightmare AI times a tight 0.2s block right into windup to trigger Perfect Parry!
-      if (spamPunish && roll < 0.68) {
+      if (spamPunish && roll < 0.62) {
         this.blockHoldTimer = 0.2;
         ai.setBlocking(true);
         return;
       }
-      if (roll < (isHard ? 0.42 : 0.22) && ai.stamina >= 30) {
+      if (roll < (isHard ? 0.32 : 0.10) && ai.stamina >= 30) {
         const evadeDir = right.clone().multiplyScalar(this.strafeSign);
         ai.tryDash(evadeDir, world);
         return;
       }
-      if (roll < (isHard ? 0.72 : 0.4)) {
-        this.blockHoldTimer = isHard ? 0.24 : 0.45;
+      if (roll < (isHard ? 0.55 : 0.18)) {
+        this.blockHoldTimer = isHard ? 0.24 : 0.4;
         ai.setBlocking(true);
         return;
       }
@@ -259,7 +281,8 @@ export class AIController {
 
     this.decisionTimer -= dt;
     if (this.decisionTimer > 0) return;
-    this.decisionTimer = this.bossPhase === 2 ? 0.24 : 0.38;
+    // Clear punishable breathing windows between Boss attacks
+    this.decisionTimer = this.bossPhase === 2 ? 0.82 : 1.12;
 
     const aimDir = new THREE.Vector3()
       .subVectors(target.centerWorldPos, boss.centerWorldPos)
