@@ -124,7 +124,9 @@ export class CardTextureManager {
   private tryLoadDefaultImage(entry: CachedCardEntry): void {
     if (entry.attemptedDefault) return;
     entry.attemptedDefault = true;
-    this.loadImage(entry.meta.defaultImagePath)
+    const rawPath = entry.meta.defaultImagePath;
+    const resolvedPath = rawPath.startsWith('/') ? rawPath.slice(1) : rawPath;
+    this.loadImage(resolvedPath)
       .then((img) => {
         if (!entry.loadedPortrait) {
           entry.loadedPortrait = img;
