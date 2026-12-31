@@ -32,6 +32,20 @@ import {
   EVOLUTION_KEY,
   QIGONG_ENERGY_KEY,
 } from '@/characters/thuanVoDich';
+import {
+  CONG_TOAN_Y_VO_GIA_BLUEPRINT,
+  HOA_VAN_TIMER_KEY,
+} from '@/characters/congToanYVoGia';
+import {
+  CONG_TOAN_Y_TON_KIEM_BLUEPRINT,
+  SILENCE_TIMER_KEY,
+} from '@/characters/congToanYTonKiem';
+import {
+  CONG_TOAN_Y_SONG_KIEM_THAN_MA_BLUEPRINT,
+  STMA_CHARGE_KEY,
+  STMA_DIVINE_STORM_TIMER_KEY,
+  STMA_REALITY_STORM_KEY,
+} from '@/characters/congToanYSongKiemThanMa';
 import { CHARACTER_MAP } from '@/characters/registry';
 import { ProceduralRig } from '@/character/ProceduralRig';
 import { AIController } from '@/controllers/AIController';
@@ -708,5 +722,165 @@ describe('Combat Mechanics', () => {
     const override = tvd.activeForm.passive?.getBasicAttackOverride?.(tvd, new THREE.Vector3(0, 0, -1), enemy.body.position);
     expect(override?.id).toBe('tvd_tien_thu_triple');
     expect(override?.events.length).toBe(3);
+  });
+
+  it('Công Toàn Ý (Form Võ Giả) <Nhất Thích> crits & heals, <Họa Vân> deals % maxHP DoT, and <Thập Tử> pierces immunity', () => {
+    const cty = new Fighter('p1', CONG_TOAN_Y_VO_GIA_BLUEPRINT, null);
+    const enemy = new Fighter('p2', VANGUARD_BLUEPRINT, null);
+    const world = makeTestWorld(cty, enemy);
+
+    expect(CONG_TOAN_Y_VO_GIA_BLUEPRINT.card.characterGroup).toBe('cong_toan_y');
+
+    cty.resetForRound(new THREE.Vector3(0, 0, 1.5), 0);
+    enemy.resetForRound(new THREE.Vector3(0, 0, -1.0), Math.PI);
+    cty.hp = 600;
+
+    // LMB <Nhất Thích> crits and heals +24 HP
+    cty.tryBasicAttack(new THREE.Vector3(0, 0, -1), enemy.body.position, world);
+    for (let i = 0; i < 16; i++) {
+      cty.fixedUpdate(1 / 60, world);
+      enemy.fixedUpdate(1 / 60, world);
+    }
+    expect(cty.hp).toBe(624);
+
+    // Special E <Họa Vân> applies % maxHP DoT
+    cty.state = 'IDLE';
+    cty.tryCastSkill('E', new THREE.Vector3(0, 0, -1), enemy.body.position, world);
+    for (let i = 0; i < 35; i++) {
+      cty.fixedUpdate(1 / 60, world);
+      enemy.fixedUpdate(1 / 60, world);
+    }
+    expect(enemy.getResource(HOA_VAN_TIMER_KEY, 0)).toBeGreaterThan(2.0);
+
+    // Ult R <Thập Tử> consumes swordIntent and pierces Dash i-frames with True + Wind %HP damage
+    cty.state = 'IDLE';
+    cty.setResource(SWORD_INTENT_KEY, 180);
+    enemy.state = 'IDLE';
+    const hpBeforeUlt = enemy.hp;
+    cty.tryCastSkill('R', new THREE.Vector3(0, 0, -1), enemy.body.position, world);
+    for (let i = 0; i < 15; i++) {
+      cty.fixedUpdate(1 / 60, world);
+      enemy.fixedUpdate(1 / 60, world);
+    }
+    enemy.tryDash(new THREE.Vector3(0, 0, 1), world);
+    for (let i = 0; i < 10; i++) {
+      cty.fixedUpdate(1 / 60, world);
+      enemy.fixedUpdate(1 / 60, world);
+    }
+    expect(cty.getResource(SWORD_INTENT_KEY, 0)).toBeLessThan(20);
+    expect(hpBeforeUlt - enemy.hp).toBeGreaterThan(400);
+  });
+
+  it('Công Toàn Ý (Form Tôn Kiếm) <Chia Cắt> deals True dmg + Silence, and <Thiên Kiếm> hits AoE bypassing immunity', () => {
+    const cty = new Fighter('p1', CONG_TOAN_Y_TON_KIEM_BLUEPRINT, null);
+    const enemy = new Fighter('p2', VANGUARD_BLUEPRINT, null);
+    const world = makeTestWorld(cty, enemy);
+
+    expect(CONG_TOAN_Y_TON_KIEM_BLUEPRINT.card.characterGroup).toBe('cong_toan_y');
+
+    cty.resetForRound(new THREE.Vector3(0, 0, 1.5), 0);
+    enemy.resetForRound(new THREE.Vector3(0, 0, -1.0), Math.PI);
+
+    // Q <Chia Cắt> applies True Damage (58) + Silence
+    expect(cty.tryCastSkill('Q', new THREE.Vector3(0, 0, -1), enemy.body.position, world)).toBe(true);
+    for (let i = 0; i < 16; i++) {
+      cty.fixedUpdate(1 / 60, world);
+      enemy.fixedUpdate(1 / 60, world);
+    }
+    expect(enemy.hp).toBe(VANGUARD_BLUEPRINT.stats.maxHp - 58);
+    expect(enemy.getResource(SILENCE_TIMER_KEY, 0)).toBeGreaterThan(1.0);
+
+    // Ult R <Thiên Kiếm> consumes swordIntent and pierces Dash i-frames
+    cty.state = 'IDLE';
+    cty.setResource(SWORD_INTENT_KEY, 200);
+    enemy.state = 'IDLE';
+    const hpBeforeUlt = enemy.hp;
+    cty.tryCastSkill('R', new THREE.Vector3(0, 0, -1), enemy.body.position, world);
+    for (let i = 0; i < 18; i++) {
+      cty.fixedUpdate(1 / 60, world);
+      enemy.fixedUpdate(1 / 60, world);
+    }
+    enemy.tryDash(new THREE.Vector3(0, 0, 1), world);
+    for (let i = 0; i < 10; i++) {
+      cty.fixedUpdate(1 / 60, world);
+      enemy.fixedUpdate(1 / 60, world);
+    }
+    expect(cty.getResource(SWORD_INTENT_KEY, 0)).toBeLessThan(20);
+    expect(hpBeforeUlt - enemy.hp).toBeGreaterThan(380);
+  });
+
+  it('Công Toàn Ý (Final Form: Song Kiếm Thần Ma) switches divine <-> demonic, heals on demonic LMB, and applies infinite Reality Storm', () => {
+    const stma = new Fighter('p1', CONG_TOAN_Y_SONG_KIEM_THAN_MA_BLUEPRINT, null);
+    const enemy = new Fighter('p2', VANGUARD_BLUEPRINT, null);
+    const world = makeTestWorld(stma, enemy);
+
+    expect(CONG_TOAN_Y_SONG_KIEM_THAN_MA_BLUEPRINT.card.characterGroup).toBe('cong_toan_y');
+    stma.resetForRound(new THREE.Vector3(0, 0, 1.5), 0);
+    enemy.resetForRound(new THREE.Vector3(0, 0, -1.0), Math.PI);
+
+    // Starts in divine form
+    expect(stma.activeFormId).toBe('divine');
+    stma.setResource(STMA_CHARGE_KEY, 160);
+
+    // Switch to demonic via Q
+    expect(stma.tryCastSkill('Q', new THREE.Vector3(0, 0, -1), enemy.body.position, world)).toBe(true);
+    for (let i = 0; i < 16; i++) stma.fixedUpdate(1 / 60, world);
+    expect(stma.activeFormId).toBe('demonic');
+
+    // Demonic LMB heals self
+    stma.hp = 600;
+    stma.tryBasicAttack(new THREE.Vector3(0, 0, -1), enemy.body.position, world);
+    for (let i = 0; i < 24; i++) {
+      stma.fixedUpdate(1 / 60, world);
+      enemy.fixedUpdate(1 / 60, world);
+    }
+    expect(stma.hp).toBeGreaterThan(600);
+
+    // Demonic Ult R traps opponent in infinite Reality Storm
+    stma.state = 'IDLE';
+    expect(stma.tryCastSkill('R', new THREE.Vector3(0, 0, -1), enemy.body.position, world)).toBe(true);
+    for (let i = 0; i < 24; i++) {
+      stma.fixedUpdate(1 / 60, world);
+      enemy.fixedUpdate(1 / 60, world);
+    }
+    expect(enemy.getResource(STMA_REALITY_STORM_KEY, 0)).toBe(1);
+    const hpAfterTrap = enemy.hp;
+    for (let i = 0; i < 45; i++) {
+      stma.fixedUpdate(1 / 60, world);
+      enemy.fixedUpdate(1 / 60, world);
+    }
+    expect(enemy.hp).toBeLessThan(hpAfterTrap);
+  });
+
+  it('Song Kiếm Thần Ma <Cuồng Kiếm (Thần)> (E) deals multi-tick Phong+Chuẩn dmg, pulls inward, and ends after 3.0s', () => {
+    const stma = new Fighter('p1', CONG_TOAN_Y_SONG_KIEM_THAN_MA_BLUEPRINT, null);
+    const enemy = new Fighter('p2', VANGUARD_BLUEPRINT, null);
+    const world = makeTestWorld(stma, enemy);
+
+    stma.resetForRound(new THREE.Vector3(0, 0, 0), 0);
+    enemy.resetForRound(new THREE.Vector3(0, 0, -4.5), Math.PI);
+
+    const startDist = enemy.body.position.distanceTo(stma.body.position);
+    const hpStart = enemy.hp;
+
+    expect(stma.tryCastSkill('E', new THREE.Vector3(0, 0, -1), enemy.body.position, world)).toBe(true);
+    // Simulate 1.5s -> should have ticked multiple times and pulled enemy closer
+    for (let i = 0; i < 90; i++) {
+      stma.fixedUpdate(1 / 60, world);
+      enemy.fixedUpdate(1 / 60, world);
+    }
+    const midHp = enemy.hp;
+    const midDist = enemy.body.position.distanceTo(stma.body.position);
+    expect(hpStart - midHp).toBeGreaterThan(80); // Multiple ticks of 18+12=30
+    expect(midDist).toBeLessThan(startDist - 1.0);
+    expect(stma.getResource(STMA_DIVINE_STORM_TIMER_KEY, 0)).toBeGreaterThan(0.5);
+
+    // Simulate remaining 2.0s -> storm should expire cleanly at 0
+    for (let i = 0; i < 120; i++) {
+      stma.fixedUpdate(1 / 60, world);
+      enemy.fixedUpdate(1 / 60, world);
+    }
+    expect(stma.getResource(STMA_DIVINE_STORM_TIMER_KEY, 0)).toBe(0);
+    expect(enemy.hp).toBeLessThan(midHp);
   });
 });

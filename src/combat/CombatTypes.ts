@@ -65,11 +65,13 @@ export interface ProjectileConfig {
   radius: number;
   maxRange: number;
   colorHex: number;
-  shape: 'orb' | 'crescent' | 'kunai' | 'meteor';
+  shape: 'orb' | 'crescent' | 'kunai' | 'meteor' | 'tornado';
   payload: DamagePayload;
   explodeRadius?: number;
   piercing?: boolean;
   gravity?: number;
+  followOwner?: boolean;
+  maxDuration?: number;
 }
 
 export interface GroundZoneConfig {

@@ -14,6 +14,7 @@ interface ActiveProjectile {
   position: THREE.Vector3;
   velocity: THREE.Vector3;
   traveled: number;
+  age: number;
   hitIds: Set<string>;
   mesh: THREE.Object3D | null;
 }
@@ -58,8 +59,12 @@ export class ProjectileManager {
 
     if (this.scene) {
       mesh = this.createProjectileMesh(cfg);
-      mesh.position.copy(cfg.origin);
-      mesh.lookAt(cfg.origin.clone().add(dir));
+      if (cfg.shape === 'tornado') {
+        mesh.position.set(cfg.origin.x, 0, cfg.origin.z);
+      } else {
+        mesh.position.copy(cfg.origin);
+        mesh.lookAt(cfg.origin.clone().add(dir));
+      }
       this.scene.add(mesh);
     }
 
@@ -68,6 +73,7 @@ export class ProjectileManager {
       position: cfg.origin.clone(),
       velocity: dir.multiplyScalar(cfg.speed),
       traveled: 0,
+      age: 0,
       hitIds: new Set(),
       mesh,
     });
@@ -212,6 +218,99 @@ export class ProjectileManager {
       return group;
     }
 
+    if (cfg.shape === 'tornado') {
+      const group = new THREE.Group();
+      const baseColor = cfg.colorHex;
+      const brightColor = 0x86efac;
+      const height = 5.4;
+
+      // Ground swirl disc
+      const baseRingGeo = new THREE.RingGeometry(cfg.radius * 0.25, cfg.radius * 0.88, 28);
+      baseRingGeo.rotateX(-Math.PI / 2);
+      const baseRingMat = new THREE.MeshBasicMaterial({
+        color: brightColor,
+        transparent: true,
+        opacity: 0.55,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const baseRing = new THREE.Mesh(baseRingGeo, baseRingMat);
+      baseRing.position.y = 0.08;
+      group.add(baseRing);
+
+      // Inner bright funnel (tapered wide at top, narrow at bottom)
+      const innerGeo = new THREE.CylinderGeometry(cfg.radius * 0.88, cfg.radius * 0.22, height, 20, 6, true);
+      innerGeo.translate(0, height * 0.5 + 0.08, 0);
+      const innerMat = new THREE.MeshBasicMaterial({
+        color: brightColor,
+        transparent: true,
+        opacity: 0.34,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      group.add(new THREE.Mesh(innerGeo, innerMat));
+
+      // Outer swirling green wind shell
+      const outerGeo = new THREE.CylinderGeometry(cfg.radius * 1.18, cfg.radius * 0.34, height * 1.06, 22, 6, true);
+      outerGeo.translate(0, height * 0.53 + 0.06, 0);
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: baseColor,
+        transparent: true,
+        opacity: 0.26,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      group.add(new THREE.Mesh(outerGeo, outerMat));
+
+      // Stacked tilted vortex rings spiraling upward
+      const ringCount = 6;
+      for (let r = 0; r < ringCount; r++) {
+        const t = r / (ringCount - 1);
+        const radius = cfg.radius * (0.28 + t * 0.92);
+        const torusGeo = new THREE.TorusGeometry(radius, 0.075 + t * 0.035, 6, 24);
+        torusGeo.rotateX(Math.PI / 2);
+        const torusMat = new THREE.MeshBasicMaterial({
+          color: r % 2 === 0 ? brightColor : baseColor,
+          transparent: true,
+          opacity: 0.72 - t * 0.2,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const ring = new THREE.Mesh(torusGeo, torusMat);
+        ring.position.y = 0.28 + t * (height - 0.3);
+        ring.rotation.x = Math.sin(r * 1.3) * 0.16;
+        ring.rotation.z = Math.cos(r * 1.7) * 0.16;
+        group.add(ring);
+      }
+
+      // Spiraling wind streaks / ribbon blades around the funnel
+      const ribbonCount = 5;
+      for (let b = 0; b < ribbonCount; b++) {
+        const angle = (b / ribbonCount) * Math.PI * 2;
+        const ribbonGeo = new THREE.PlaneGeometry(0.18, height * 0.9);
+        const ribbonMat = new THREE.MeshBasicMaterial({
+          color: b % 2 === 0 ? 0xffffff : brightColor,
+          transparent: true,
+          opacity: 0.48,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const ribbon = new THREE.Mesh(ribbonGeo, ribbonMat);
+        const rMid = cfg.radius * 0.72;
+        ribbon.position.set(Math.cos(angle) * rMid, height * 0.52, Math.sin(angle) * rMid);
+        ribbon.rotation.y = -angle;
+        ribbon.rotation.z = 0.36;
+        ribbon.rotation.x = 0.14;
+        group.add(ribbon);
+      }
+
+      return group;
+    }
+
     const group = new THREE.Group();
     const outer = new THREE.Mesh(new THREE.SphereGeometry(cfg.radius, 14, 14), mat);
     const core = new THREE.Mesh(
@@ -232,34 +331,59 @@ export class ProjectileManager {
   private updateProjectiles(dt: number, world: CombatWorldAPI): void {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
-      if (p.cfg.gravity) {
-        p.velocity.y -= p.cfg.gravity * dt;
+      p.age += dt;
+      if (p.cfg.followOwner) {
+        p.position.set(
+          p.cfg.owner.body.position.x,
+          Math.max(0.5, p.cfg.origin.y),
+          p.cfg.owner.body.position.z,
+        );
+      } else {
+        if (p.cfg.gravity) {
+          p.velocity.y -= p.cfg.gravity * dt;
+        }
+        const step = p.velocity.clone().multiplyScalar(dt);
+        p.position.add(step);
+        p.traveled += step.length();
       }
 
-      const step = p.velocity.clone().multiplyScalar(dt);
-      p.position.add(step);
-      p.traveled += step.length();
-
       if (p.mesh) {
-        p.mesh.position.copy(p.position);
-        if (p.cfg.shape === 'meteor') {
-          p.mesh.rotation.x += dt * 6;
-          p.mesh.rotation.y += dt * 4;
+        if (p.cfg.shape === 'tornado') {
+          p.mesh.position.set(p.position.x, 0, p.position.z);
+          p.mesh.rotation.y += dt * 11.5;
+          if (world.vfx && Math.random() < dt * 16) {
+            const swirlPos = new THREE.Vector3(
+              p.position.x + (Math.random() - 0.5) * p.cfg.radius * 1.4,
+              0.4 + Math.random() * 3.8,
+              p.position.z + (Math.random() - 0.5) * p.cfg.radius * 1.4,
+            );
+            world.vfx.spawnBurst(swirlPos, p.cfg.colorHex, 2, 3.8, 0.45);
+          }
+        } else {
+          p.mesh.position.copy(p.position);
+          if (p.cfg.shape === 'meteor') {
+            p.mesh.rotation.x += dt * 6;
+            p.mesh.rotation.y += dt * 4;
+          }
         }
       }
 
       let destroy = false;
 
-      if (p.position.y <= 0.12) {
+      if (p.cfg.maxDuration !== undefined && p.age >= p.cfg.maxDuration) {
+        destroy = true;
+      }
+
+      if (!p.cfg.followOwner && p.position.y <= 0.12) {
         p.position.y = 0.12;
         destroy = true;
       }
 
-      if (Math.hypot(p.position.x, p.position.z) > world.arenaRadius + 1.5 || p.traveled >= p.cfg.maxRange) {
+      if (!p.cfg.followOwner && (Math.hypot(p.position.x, p.position.z) > world.arenaRadius + 1.5 || p.traveled >= p.cfg.maxRange)) {
         destroy = true;
       }
 
-      if (!destroy) {
+      if (!destroy && !p.cfg.followOwner) {
         for (const pillar of world.pillars) {
           if (p.position.y <= pillar.height) {
             const dist = Math.hypot(p.position.x - pillar.x, p.position.z - pillar.z);
@@ -269,6 +393,15 @@ export class ProjectileManager {
             }
           }
         }
+      }
+
+      if (p.cfg.followOwner && p.cfg.payload.damage <= 0) {
+        if (destroy) {
+          world.vfx?.spawnBurst(p.position, p.cfg.colorHex, 10, 5.5, 0.75);
+          this.removeMesh(p.mesh);
+          this.projectiles.splice(i, 1);
+        }
+        continue;
       }
 
       const target = world.getOpponentOf(p.cfg.owner);
